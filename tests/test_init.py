@@ -308,7 +308,7 @@ async def test_migration_keeps_water_sensors_and_drops_odometer(hass: HomeAssist
     assert entry.data[CONF_COMMODITY] == COMMODITY_WATER
     assert registry.async_get(odometer.entity_id) is None
     assert hass.states.get("sensor.sensus_analytics_daily_usage") is not None
-    assert hass.states.get("sensor.sensus_analytics_billing_cost") is not None
+    assert hass.states.get("sensor.sensus_analytics_monthly_cost") is not None
 
 
 async def test_electric_entry_via_config_flow(hass: HomeAssistant, mock_get_data: AsyncMock) -> None:
@@ -330,7 +330,7 @@ async def test_electric_entry_via_config_flow(hass: HomeAssistant, mock_get_data
     assert state is not None
     assert state.attributes["device_class"] == "energy"
     assert state.attributes["unit_of_measurement"] == "kWh"
-    assert hass.states.get("sensor.sensus_analytics_electric_billing_cost") is None
+    assert hass.states.get("sensor.sensus_analytics_electric_monthly_cost") is None
     assert hass.states.get("sensor.sensus_analytics_electric_last_hour_rainfall") is None
 
 
@@ -352,5 +352,5 @@ async def test_water_entry_without_price_has_no_cost_sensors(hass: HomeAssistant
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert hass.states.get("sensor.sensus_analytics_daily_usage") is not None
-    assert hass.states.get("sensor.sensus_analytics_billing_cost") is None
+    assert hass.states.get("sensor.sensus_analytics_monthly_cost") is None
     assert hass.states.get("sensor.sensus_analytics_daily_fee") is None

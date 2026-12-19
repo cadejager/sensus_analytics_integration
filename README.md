@@ -15,7 +15,7 @@ A custom Home Assistant integration that monitors water, electric, and gas usage
 - Native and configurable usage units (water: CCF or gallons; electric: kWh; gas: CCF)
 - Meter address, ID, latitude, and longitude
 - Last read timestamp (the latest hour, or day, with recorded usage)
-- Optional estimated water billing cost and daily usage fee from tiered pricing
+- Optional estimated monthly water cost and daily usage fee from tiered pricing
 - Last-hour usage and timestamp from the previous day, plus rainfall and temperature for water meters
 - Hourly usage in the Energy dashboard, recorded on the correct day and at the correct hour
 - UI setup, reconfiguration, reauthentication, and options flow
@@ -85,7 +85,7 @@ To track several meters, add the integration once for each.
 
 ### Pricing
 
-The billing cost and daily fee sensors are estimates based on the prices you enter. They are optional and only exist for water meters with a Tier 1 Price; clear the price in the options to remove them.
+The monthly cost and daily fee sensors are estimates based on the prices you enter. They are optional and only exist for water meters with a Tier 1 Price; clear the price in the options to remove them.
 
 - **Tier limits and prices use your display unit.** If Unit Type is `CCF`, enter your price per CCF and tier limits in CCF. If it is `gal`, use gallons. Easiest: pick the Unit Type your water bill uses, then copy its numbers as-is.
 - **Tier limits are optional.** They are blank by default; leave a limit blank (or 0) when you don't need it.
@@ -105,7 +105,7 @@ Use **Reconfigure** to update the URL, credentials, account number, or meter num
 
 ## Sensor Entities
 
-Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters use `sensor.sensus_analytics_electric_` and `sensor.sensus_analytics_gas_`. Billing cost and daily fee need a water price; rainfall and temperature are water-only.
+Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters use `sensor.sensus_analytics_electric_` and `sensor.sensus_analytics_gas_`. Monthly cost and daily fee need a water price; rainfall is water-only. Entries created before these sensors were renamed keep their `billing_usage` and `billing_cost` entity IDs.
 
 - `sensor.sensus_analytics_daily_usage`
 - `sensor.sensus_analytics_native_usage_unit`
@@ -114,8 +114,8 @@ Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters 
 - `sensor.sensus_analytics_meter_longitude`
 - `sensor.sensus_analytics_meter_id`
 - `sensor.sensus_analytics_meter_latitude`
-- `sensor.sensus_analytics_billing_usage`
-- `sensor.sensus_analytics_billing_cost`
+- `sensor.sensus_analytics_monthly_usage`
+- `sensor.sensus_analytics_monthly_cost`
 - `sensor.sensus_analytics_daily_fee`
 - `sensor.sensus_analytics_last_hour_usage`
 - `sensor.sensus_analytics_last_hour_rainfall`
@@ -161,7 +161,7 @@ Data from Sensus Analytics is not real time, so it is normal for the sensors to 
 - **Data arrives once a day.** Sensus Analytics usually holds the day's readings and releases the whole previous day at about local midnight. Small late corrections can trickle in over the next few hours (updates have been seen between about 1 AM and 8 AM).
 - **Sensors record data when it arrives.** Home Assistant can't backdate sensor history, so a day's water appears in the sensors at the start of the next day.
 - **The Energy dashboard shows water on the correct day and hour, once it arrives.** The [Sensus Analytics water usage](#energy-dashboard) statistic is backdated to when the water was used. Monday's 7 AM shower appears at 7 AM on Monday, not on Tuesday, but only after Sensus publishes Monday's data around midnight. Until then, Monday's hours stay empty, so expect a delay of up to about 24 hours.
-- **Daily Usage describes the previous day; Billing Usage covers the current month so far.** Electric and gas meters may publish some of today's hours early, which Last Read and Billing Usage pick up.
+- **Daily Usage describes the previous day; Monthly Usage covers the current calendar month so far.** Electric and gas meters may publish some of today's hours early, which Last Read and Monthly Usage pick up.
 - **The Last Hour sensors show the same clock hour from the previous day.**
 - **Reloading won't make data arrive sooner.** The `sensus_analytics.reload_data` action only fetches what Sensus Analytics has already published.
 

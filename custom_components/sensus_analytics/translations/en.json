@@ -41,7 +41,7 @@
           "tier2_price": "Tier 2 price per display unit.",
           "tier2_gallons": "How much usage is billed at the tier 2 price before tier 3 starts, in your display unit. Leave at 0 if you have two tiers or fewer.",
           "tier3_price": "Tier 3 price per display unit.",
-          "service_fee": "Fixed monthly service fee, added to the billing cost."
+          "service_fee": "Fixed monthly service fee, added to the monthly cost."
         }
       },
       "reconfigure": {
@@ -97,7 +97,7 @@
           "tier2_gallons": "How much usage is billed at the tier 2 price before tier 3 starts, in your display unit. Leave at 0 if you have two tiers or fewer.",
           "tier2_price": "Tier 2 price per display unit.",
           "tier3_price": "Tier 3 price per display unit.",
-          "service_fee": "Fixed monthly service fee, added to the billing cost.",
+          "service_fee": "Fixed monthly service fee, added to the monthly cost.",
           "update_interval_minutes": "How often to refresh data from Sensus Analytics."
         },
         "description": "Water meters can also change the display unit and the optional pricing; leave the tier 1 price empty to remove the cost sensors."
@@ -168,10 +168,10 @@
         "name": "Meter Latitude"
       },
       "billing_usage": {
-        "name": "Billing Usage"
+        "name": "Monthly Usage"
       },
       "billing_cost": {
-        "name": "Billing Cost"
+        "name": "Monthly Cost"
       },
       "daily_fee": {
         "name": "Daily Fee"

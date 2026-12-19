@@ -129,8 +129,8 @@ def _last_read(coordinator: SensusAnalyticsDataUpdateCoordinator) -> datetime | 
         return None
 
 
-def _billing_usage(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | int | None:
-    """Return billing usage."""
+def _monthly_usage(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | int | None:
+    """Return usage for the current month so far."""
     return _convert_usage(coordinator, _data(coordinator).get("billingUsage"))
 
 
@@ -184,9 +184,9 @@ def _calculate_tiered_cost(
     return round(cost, 2)
 
 
-def _billing_cost(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
-    """Return billing cost."""
-    return _calculate_tiered_cost(coordinator, _billing_usage(coordinator), include_service_fee=True)
+def _monthly_cost(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
+    """Return the estimated cost for the current month so far."""
+    return _calculate_tiered_cost(coordinator, _monthly_usage(coordinator), include_service_fee=True)
 
 
 def _daily_fee(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
@@ -249,7 +249,7 @@ def _start_of_local_day(coordinator: SensusAnalyticsDataUpdateCoordinator) -> da
     return dt_util.start_of_local_day()
 
 
-def _start_of_billing_month(coordinator: SensusAnalyticsDataUpdateCoordinator) -> datetime:
+def _start_of_month(coordinator: SensusAnalyticsDataUpdateCoordinator) -> datetime:
     """Return the start of the current local month."""
     now = datetime.now(_local_tz(coordinator))
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -315,24 +315,24 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
     SensusAnalyticsSensorEntityDescription(
         key="billing_usage",
         translation_key="billing_usage",
-        label="Billing Usage",
-        value_fn=_billing_usage,
+        label="Monthly Usage",
+        value_fn=_monthly_usage,
         unit_fn=_usage_unit,
         usage=True,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL,
-        last_reset_fn=_start_of_billing_month,
+        last_reset_fn=_start_of_month,
     ),
     SensusAnalyticsSensorEntityDescription(
         key="billing_cost",
         translation_key="billing_cost",
-        label="Billing Cost",
-        value_fn=_billing_cost,
+        label="Monthly Cost",
+        value_fn=_monthly_cost,
         cost=True,
         unit_fn=_currency,
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
-        last_reset_fn=_start_of_billing_month,
+        last_reset_fn=_start_of_month,
     ),
     SensusAnalyticsSensorEntityDescription(
         key="daily_fee",
@@ -371,7 +371,6 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         translation_key="last_hour_temperature",
         label="Last Hour Temperature",
         value_fn=_last_hour_temperature,
-        commodities=frozenset({COMMODITY_WATER}),
         native_unit_of_measurement="°F",
         refresh_hourly=True,
     ),

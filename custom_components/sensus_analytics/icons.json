@@ -1,9 +1,6 @@
 {
   "entity": {
     "sensor": {
-      "daily_usage": {
-        "default": "mdi:water"
-      },
       "meter_address": {
         "default": "mdi:map-marker"
       },
@@ -19,17 +16,11 @@
       "meter_latitude": {
         "default": "mdi:latitude"
       },
-      "billing_usage": {
-        "default": "mdi:water"
-      },
       "billing_cost": {
         "default": "mdi:currency-usd"
       },
       "daily_fee": {
         "default": "mdi:currency-usd"
-      },
-      "last_hour_usage": {
-        "default": "mdi:water"
       },
       "last_hour_rainfall": {
         "default": "mdi:weather-rainy"

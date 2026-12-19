@@ -34,21 +34,21 @@ type: entities
 title: Water Usage
 entities:
   - sensor.sensus_analytics_daily_usage
-  - sensor.sensus_analytics_billing_usage
-  - sensor.sensus_analytics_billing_cost
+  - sensor.sensus_analytics_monthly_usage
+  - sensor.sensus_analytics_monthly_cost
   - sensor.sensus_analytics_last_hour_usage
   - sensor.sensus_analytics_last_hour_temperature
 ```
 
-## Billing Summary Template
+## Monthly Summary Template
 
 ```yaml
 template:
   - sensor:
-      - name: "Sensus Billing Summary"
+      - name: "Sensus Monthly Summary"
         state: >
-          {{ states('sensor.sensus_analytics_billing_usage') }}
-          {{ state_attr('sensor.sensus_analytics_billing_usage', 'unit_of_measurement') }}
-          / {{ states('sensor.sensus_analytics_billing_cost') }}
-          {{ state_attr('sensor.sensus_analytics_billing_cost', 'unit_of_measurement') }}
+          {{ states('sensor.sensus_analytics_monthly_usage') }}
+          {{ state_attr('sensor.sensus_analytics_monthly_usage', 'unit_of_measurement') }}
+          / {{ states('sensor.sensus_analytics_monthly_cost') }}
+          {{ state_attr('sensor.sensus_analytics_monthly_cost', 'unit_of_measurement') }}
 ```
