@@ -13,7 +13,15 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.loader import async_get_loaded_integration
 
 from .api import SensusAnalyticsApiClient
-from .const import CONF_BASE_URL, CONF_UPDATE_INTERVAL_MINUTES, DEFAULT_UPDATE_INTERVAL_MINUTES, DOMAIN, LOGGER
+from .const import (
+    COMMODITY_WATER,
+    CONF_BASE_URL,
+    CONF_COMMODITY,
+    CONF_UPDATE_INTERVAL_MINUTES,
+    DEFAULT_UPDATE_INTERVAL_MINUTES,
+    DOMAIN,
+    LOGGER,
+)
 from .coordinator import SensusAnalyticsDataUpdateCoordinator
 from .data import SensusAnalyticsData, get_config_value
 from .service_actions import async_setup_services
@@ -47,6 +55,7 @@ async def async_setup_entry(
         # Sensus keeps the login in a session cookie, so each entry needs its own cookie jar.
         # Home Assistant detaches this session automatically when the entry is unloaded.
         session=async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar()),
+        commodity=entry.data.get(CONF_COMMODITY, COMMODITY_WATER),
     )
 
     coordinator = SensusAnalyticsDataUpdateCoordinator(
@@ -79,6 +88,27 @@ async def async_setup_entry(
     statistics = entry.runtime_data.statistics
     entry.async_on_unload(coordinator.async_add_listener(statistics.async_handle_coordinator_update))
     statistics.async_handle_coordinator_update()
+
+    return True
+
+
+async def async_migrate_entry(
+    hass: HomeAssistant,
+    entry: SensusAnalyticsConfigEntry,
+) -> bool:
+    """Migrate an older config entry to the current version."""
+    if entry.version > 1:
+        # Downgrade from a future version: refuse rather than guess
+        return False
+
+    if entry.minor_version < 2:
+        # Entries from before electric and gas support are all water meters
+        hass.config_entries.async_update_entry(
+            entry,
+            data={**entry.data, CONF_COMMODITY: COMMODITY_WATER},
+            minor_version=2,
+        )
+        LOGGER.debug("Migrated config entry %s to version 1.2", entry.entry_id)
 
     return True
 

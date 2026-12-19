@@ -1,4 +1,4 @@
-"""The import_history action: import older hourly water usage into the Energy statistic.
+"""The import_history action: import older hourly usage into the Energy statistic.
 
 The action validates its input, then runs one import per config entry in the background and
 reports the outcome with a persistent notification, because a multi-year import makes one
@@ -104,14 +104,12 @@ async def _async_import_and_notify(hass: HomeAssistant, entry: SensusAnalyticsCo
     else:
         if result.first_day is None:
             message = (
-                f"Sensus Analytics had no hourly water usage from {_format_day(start_date)} onwards, "
+                f"Sensus Analytics had no hourly usage from {_format_day(start_date)} onwards, "
                 f"so nothing was added to **{name}**."
             )
         else:
             days = "1 day" if result.days == 1 else f"{result.days} days"
-            message = (
-                f"Imported {days} of hourly water usage into **{name}**, starting {_format_day(result.first_day)}."
-            )
+            message = f"Imported {days} of hourly usage into **{name}**, starting {_format_day(result.first_day)}."
             if result.first_day > start_date:
                 message += " Sensus Analytics had no hourly data before that day."
             message += " Energy dashboard totals stay correct, and running the import again is safe."

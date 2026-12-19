@@ -8,10 +8,13 @@ from custom_components.sensus_analytics.config_flow_handler.schemas import (
     get_reauth_schema,
     get_reconfigure_schema,
     get_user_schema,
+    get_water_schema,
 )
 from custom_components.sensus_analytics.config_flow_handler.validators import validate_credentials
 from custom_components.sensus_analytics.const import (
+    COMMODITY_WATER,
     CONF_ACCOUNT_NUMBER,
+    CONF_COMMODITY,
     CONF_METER_NUMBER,
     DEFAULT_NAME,
     DOMAIN,
@@ -27,13 +30,26 @@ if TYPE_CHECKING:
 ERROR_MAP = {
     "SensusAnalyticsApiClientAuthenticationError": "auth",
     "SensusAnalyticsApiClientCommunicationError": "connection",
+    "SensusAnalyticsApiClientMeterNotFoundError": "meter_not_found",
 }
+
+
+def entry_title(commodity: str) -> str:
+    """Return the entry title for a commodity."""
+    if commodity == COMMODITY_WATER:
+        return DEFAULT_NAME
+    return f"{DEFAULT_NAME} {commodity.capitalize()}"
 
 
 class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Sensus Analytics."""
 
     VERSION = 1
+    MINOR_VERSION = 2
+
+    def __init__(self) -> None:
+        """Initialize the flow."""
+        self._connection: dict[str, Any] = {}
 
     @staticmethod
     def async_get_options_flow(
@@ -63,8 +79,11 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
                 await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_configured()
 
+                if user_input[CONF_COMMODITY] == COMMODITY_WATER:
+                    self._connection = user_input
+                    return await self.async_step_water()
                 return self.async_create_entry(
-                    title=DEFAULT_NAME,
+                    title=entry_title(user_input[CONF_COMMODITY]),
                     data=user_input,
                 )
 
@@ -80,6 +99,22 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
             },
         )
 
+    async def async_step_water(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """Handle the water display unit and optional pricing."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=entry_title(COMMODITY_WATER),
+                data={**self._connection, **user_input},
+            )
+
+        return self.async_show_form(
+            step_id="water",
+            data_schema=get_water_schema(),
+        )
+
     async def async_step_reconfigure(
         self,
         user_input: dict[str, Any] | None = None,
@@ -90,7 +125,10 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
 
         if user_input is not None:
             try:
-                user_input = await validate_credentials(self.hass, user_input)
+                user_input = await validate_credentials(
+                    self.hass,
+                    {CONF_COMMODITY: entry.data.get(CONF_COMMODITY, COMMODITY_WATER), **user_input},
+                )
             except Exception as exception:  # noqa: BLE001
                 errors["base"] = self._map_exception_to_error(exception)
             else:

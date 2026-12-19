@@ -15,7 +15,7 @@ from custom_components.sensus_analytics.const import (
     UNIT_CCF,
     UNIT_GALLONS,
 )
-from custom_components.sensus_analytics.sensor.water import ENTITY_DESCRIPTIONS
+from custom_components.sensus_analytics.sensor.meter import ENTITY_DESCRIPTIONS
 
 
 def _description(key: str):

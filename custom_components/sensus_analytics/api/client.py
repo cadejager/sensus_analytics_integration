@@ -1,16 +1,28 @@
-"""Async API client for Sensus Analytics."""
+"""Async API client for Sensus Analytics.
+
+Only the usage history endpoint (``<commodity>/usage/<account>/<meter>``, the data behind the
+portal's usage chart) and the account details endpoint are used. The dashboard widgets
+(``<commodity>/widget/byPage``) are not: some utilities' portals answer every widget request
+with an error, while the usage history works everywhere.
+"""
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta, tzinfo
 import socket
 from typing import Any, NoReturn
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 
-from custom_components.sensus_analytics.const import LOGGER
+from custom_components.sensus_analytics.const import COMMODITY_WATER, LOGGER
 from homeassistant.util import dt as dt_util
+
+RAIN_UNITS = frozenset({"INCH", "INCHES", "MILLIMETER", "MILLIMETERS", "MM"})
+TEMPERATURE_UNITS = frozenset({"CELSIUS", "FAHRENHEIT"})
+# Days of daily data requested on every update; enough to cover the current billing month
+DAILY_HISTORY_DAYS = 32
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 
 class SensusAnalyticsApiClientError(Exception):
@@ -25,9 +37,23 @@ class SensusAnalyticsApiClientAuthenticationError(SensusAnalyticsApiClientError)
     """Exception for authentication errors."""
 
 
+class SensusAnalyticsApiClientMeterNotFoundError(SensusAnalyticsApiClientError):
+    """The account has no meter with that number for the configured commodity."""
+
+    def __init__(self, meter_number: str, available: list[str]) -> None:
+        """Initialize with the meter numbers the account does have."""
+        super().__init__(f"Meter {meter_number} was not found; the account has {', '.join(available) or 'no meters'}")
+        self.available = available
+
+
 def _raise_authentication_error(message: str) -> NoReturn:
     """Raise an authentication error."""
     raise SensusAnalyticsApiClientAuthenticationError(message)
+
+
+def _local_midnight_ms(day: date, local_tz: tzinfo) -> int:
+    """Return the start of a local day as Unix milliseconds."""
+    return int(datetime.combine(day, time.min, tzinfo=local_tz).timestamp() * 1000)
 
 
 class SensusAnalyticsApiClient:
@@ -40,12 +66,20 @@ class SensusAnalyticsApiClient:
         username: str,
         password: str,
         session: aiohttp.ClientSession,
+        commodity: str = COMMODITY_WATER,
     ) -> None:
         """Initialize the API client."""
         self._base_url = base_url.rstrip("/") + "/"
         self._username = username
         self._password = password
         self._session = session
+        self._commodity = commodity
+        self._meter_details: dict[str, Any] | None = None
+
+    @property
+    def commodity(self) -> str:
+        """Return the commodity (water, electric or gas) this client reads."""
+        return self._commodity
 
     async def async_authenticate(self) -> None:
         """Authenticate the client session against Sensus Analytics."""
@@ -57,7 +91,7 @@ class SensusAnalyticsApiClient:
                     "j_password": self._password,
                 },
                 allow_redirects=False,
-                timeout=aiohttp.ClientTimeout(total=10),
+                timeout=REQUEST_TIMEOUT,
             ) as response:
                 status = response.status
                 location = response.headers.get("Location", "")
@@ -82,30 +116,119 @@ class SensusAnalyticsApiClient:
             f"Authentication request returned unexpected status {status}",
         )
 
+    async def async_get_meter_details(self, *, account_number: str, meter_number: str) -> dict[str, Any]:
+        """Return the meter's id, address and location from the account details.
+
+        Raises SensusAnalyticsApiClientMeterNotFoundError when the account has no such meter for
+        this client's commodity. Call after authenticating.
+        """
+        payload = await self._async_request_json(
+            "POST",
+            "account/details",
+            "Account details",
+            json={"accountNumber": account_number, "meterTypeByValue": self._commodity},
+        )
+        if not isinstance(payload, dict) or not payload.get("operationSuccess", False):
+            errors = payload.get("errors") if isinstance(payload, dict) else None
+            raise SensusAnalyticsApiClientCommunicationError(f"Account details request reported errors: {errors}")
+
+        device_ids = [str(device_id) for device_id in payload.get("deviceIdList") or []]
+        if meter_number not in device_ids:
+            raise SensusAnalyticsApiClientMeterNotFoundError(meter_number, device_ids)
+
+        devices = payload.get("devices")
+        device = devices.get(meter_number) if isinstance(devices, dict) else None
+        address = device.get("address") if isinstance(device, dict) else None
+        address = address if isinstance(address, dict) else {}
+        return {
+            "meterId": meter_number,
+            "meterAddress1": address.get("line1"),
+            "meterLat": address.get("lat"),
+            "meterLong": address.get("lon"),
+        }
+
     async def async_get_data(
         self,
         *,
         account_number: str,
         meter_number: str,
-        target_date: datetime,
+        now: datetime,
     ) -> dict[str, Any]:
-        """Authenticate and fetch daily plus best-effort hourly meter data."""
-        await self.async_authenticate()
-        daily_data = await self._async_get_daily_data(account_number, meter_number)
+        """Authenticate and fetch the current usage summary for a meter.
 
+        ``now`` must be timezone aware; its time zone defines the local days and months.
+        The daily series is required; the monthly series, the hourly series and the meter
+        details are best effort, so a hiccup in one of them never fails the whole update.
+        """
+        local_tz = now.tzinfo or dt_util.DEFAULT_TIME_ZONE
+        today = now.date()
+        now_ms = int(now.timestamp() * 1000)
+        end_of_today_ms = _local_midnight_ms(today + timedelta(days=1), local_tz) - 1
+
+        await self.async_authenticate()
+
+        if self._meter_details is None:
+            try:
+                self._meter_details = await self.async_get_meter_details(
+                    account_number=account_number,
+                    meter_number=meter_number,
+                )
+            except SensusAnalyticsApiClientError as exception:
+                LOGGER.warning("Failed to fetch Sensus meter details: %s", exception)
+        data: dict[str, Any] = dict(self._meter_details or {"meterId": meter_number})
+
+        daily = await self._async_get_series(
+            account_number,
+            meter_number,
+            start_ms=_local_midnight_ms(today - timedelta(days=DAILY_HISTORY_DAYS), local_tz),
+            end_ms=end_of_today_ms,
+            zoom="month",
+        )
+        if not daily:
+            raise SensusAnalyticsApiClientCommunicationError("Sensus Analytics returned no daily usage data")
+        daily_by_date = {self._local_date(entry["timestamp"], local_tz): entry for entry in daily}
+
+        data["usageUnit"] = daily[0]["usage_unit"]
+        # Refined to the hour below when the hourly series has usage in the last two days
+        used_days = [entry["timestamp"] for entry in daily if (entry["usage"] or 0) > 0]
+        data["lastRead"] = max(used_days) if used_days else None
+        # The previous full day: water is only published after the day ends, and the sensor
+        # has always described the previous day
+        yesterday_entry = daily_by_date.get(today - timedelta(days=1))
+        data["dailyUsage"] = yesterday_entry["usage"] if yesterday_entry else None
+        month_start = today.replace(day=1)
+        data["billingUsage"] = await self._async_billing_usage(
+            account_number,
+            meter_number,
+            month_start=month_start,
+            end_ms=end_of_today_ms,
+            local_tz=local_tz,
+            daily_by_date=daily_by_date,
+        )
+
+        yesterday_start_ms = _local_midnight_ms(today - timedelta(days=1), local_tz)
+        today_start_ms = _local_midnight_ms(today, local_tz)
         try:
-            hourly_data = await self._async_get_hourly_data(
-                account_number=account_number,
-                meter_number=meter_number,
-                target_date=target_date,
+            # The portal fills hours that haven't happened yet with zeros, so stop at now
+            recent = await self._async_get_series(
+                account_number,
+                meter_number,
+                start_ms=yesterday_start_ms,
+                end_ms=now_ms,
+                zoom="day",
             )
         except SensusAnalyticsApiClientError as exception:
-            # Hourly data only feeds the "last hour" sensors, so never let it fail the whole update
+            # Hourly data only feeds the "last hour" sensors and statistics, so never fail the update
             LOGGER.warning("Failed to fetch Sensus hourly data: %s", exception)
         else:
-            daily_data["hourly_usage_data"] = hourly_data
+            data["hourly_usage_data"] = [entry for entry in recent if entry["timestamp"] < today_start_ms]
+            if recent:
+                data["usageUnit"] = recent[0]["usage_unit"]
+            used = [entry["timestamp"] for entry in recent if (entry["usage"] or 0) > 0]
+            if used:
+                data["lastRead"] = max(used)
 
-        return daily_data
+        return data
 
     async def async_get_hourly_data(
         self,
@@ -122,102 +245,110 @@ class SensusAnalyticsApiClient:
         """
         if authenticate:
             await self.async_authenticate()
-        return await self._async_get_hourly_data(
-            account_number=account_number,
-            meter_number=meter_number,
-            target_date=target_date,
-        )
+        start_ts, end_ts = self._start_end_timestamps(target_date)
+        return await self._async_get_series(account_number, meter_number, start_ms=start_ts, end_ms=end_ts, zoom="day")
 
-    async def _async_get_daily_data(
+    async def _async_billing_usage(
         self,
         account_number: str,
         meter_number: str,
-    ) -> dict[str, Any]:
-        """Fetch daily meter data."""
+        *,
+        month_start: date,
+        end_ms: int,
+        local_tz: tzinfo,
+        daily_by_date: dict[date, dict[str, Any]],
+    ) -> float | None:
+        """Return this month's usage, preferring Sensus's own monthly total."""
         try:
-            async with self._session.post(
-                self._url("water/widget/byPage"),
-                json={
-                    "group": "meters",
-                    "accountNumber": account_number,
-                    "deviceId": meter_number,
-                },
-                timeout=aiohttp.ClientTimeout(total=10),
+            monthly = await self._async_get_series(
+                account_number,
+                meter_number,
+                start_ms=_local_midnight_ms(month_start, local_tz),
+                end_ms=end_ms,
+                zoom="year",
+            )
+        except SensusAnalyticsApiClientError as exception:
+            LOGGER.debug("Failed to fetch Sensus monthly data, summing daily data instead: %s", exception)
+        else:
+            for entry in monthly:
+                if self._local_date(entry["timestamp"], local_tz) == month_start and entry["usage"] is not None:
+                    return entry["usage"]
+
+        month_usage = [
+            entry["usage"] for day, entry in daily_by_date.items() if day >= month_start and entry["usage"] is not None
+        ]
+        return sum(month_usage) if month_usage else None
+
+    async def _async_get_series(
+        self,
+        account_number: str,
+        meter_number: str,
+        *,
+        start_ms: int,
+        end_ms: int,
+        zoom: str,
+    ) -> list[dict[str, Any]]:
+        """Fetch a usage series and return its entries between start_ms and end_ms."""
+        payload = await self._async_request_json(
+            "GET",
+            f"{self._commodity}/usage/{account_number}/{meter_number}",
+            "Usage data",
+            params={
+                "start": start_ms,
+                "end": end_ms,
+                "zoom": zoom,
+                "page": "null",
+                "weather": "1",
+            },
+        )
+        entries = self._parse_usage_data(payload)
+        return [entry for entry in entries if start_ms <= entry["timestamp"] <= end_ms]
+
+    async def _async_request_json(self, method: str, path: str, label: str, **kwargs: Any) -> Any:
+        """Send a request and return the decoded JSON body."""
+        try:
+            async with self._session.request(
+                method,
+                self._url(path),
+                timeout=REQUEST_TIMEOUT,
+                **kwargs,
             ) as response:
                 response.raise_for_status()
-                payload = await response.json(content_type=None)
+                return await response.json(content_type=None)
         except (TimeoutError, aiohttp.ClientError, socket.gaierror) as exception:
             raise SensusAnalyticsApiClientCommunicationError(
-                f"Daily data request failed: {exception}",
+                f"{label} request failed: {exception}",
             ) from exception
         except ValueError as exception:
             # An HTML maintenance or login page instead of JSON
             raise SensusAnalyticsApiClientCommunicationError(
-                "Daily data response was not valid JSON",
+                f"{label} response was not valid JSON",
             ) from exception
-
-        try:
-            widget_data = payload["widgetList"][0]["data"]
-        except (KeyError, IndexError, TypeError) as exception:
-            raise SensusAnalyticsApiClientCommunicationError(
-                "Daily data response did not contain meter data",
-            ) from exception
-
-        # Sensus answers with "nodata" and an empty device list while its backend is having trouble
-        devices = widget_data.get("devices") if isinstance(widget_data, dict) else None
-        if not devices:
-            raise SensusAnalyticsApiClientCommunicationError(
-                "Sensus Analytics returned no meter data; the service may be temporarily unavailable",
-            )
-        return devices[0]
-
-    async def _async_get_hourly_data(
-        self,
-        *,
-        account_number: str,
-        meter_number: str,
-        target_date: datetime,
-    ) -> list[dict[str, Any]]:
-        """Fetch hourly usage and weather data for a local date."""
-        start_ts, end_ts = self._start_end_timestamps(target_date)
-        try:
-            async with self._session.get(
-                self._url(f"water/usage/{account_number}/{meter_number}"),
-                params={
-                    "start": start_ts,
-                    "end": end_ts,
-                    "zoom": "day",
-                    "page": "null",
-                    "weather": "1",
-                },
-                timeout=aiohttp.ClientTimeout(total=10),
-            ) as response:
-                response.raise_for_status()
-                payload = await response.json(content_type=None)
-        except (TimeoutError, aiohttp.ClientError, socket.gaierror) as exception:
-            raise SensusAnalyticsApiClientCommunicationError(
-                f"Hourly data request failed: {exception}",
-            ) from exception
-        except ValueError as exception:
-            raise SensusAnalyticsApiClientCommunicationError(
-                "Hourly data response was not valid JSON",
-            ) from exception
-
-        return self._parse_hourly_data(payload)
 
     def _url(self, path: str) -> str:
         """Return an absolute Sensus endpoint URL."""
         return urljoin(self._base_url, path)
 
     @staticmethod
-    def _parse_hourly_data(payload: dict[str, Any]) -> list[dict[str, Any]]:
-        """Normalize the Sensus hourly data response."""
+    def _local_date(timestamp_ms: int, local_tz: tzinfo) -> date:
+        """Return the local date of a Unix millisecond timestamp."""
+        return datetime.fromtimestamp(timestamp_ms / 1000, tz=local_tz).date()
+
+    @staticmethod
+    def _parse_usage_data(payload: Any) -> list[dict[str, Any]]:
+        """Normalize a Sensus usage response.
+
+        The first row of ``data.usage`` holds the unit of every column, for example
+        ``["GAL", "INCHES", "FAHRENHEIT", "GAL"]`` for water or ``["KWH", "FAHRENHEIT", "KWH"]``
+        for electric (which has no rain column). Every later row is the timestamp followed
+        by one value per unit column.
+        """
         if not isinstance(payload, dict):
-            raise SensusAnalyticsApiClientCommunicationError("Hourly data response was not an object")
+            raise SensusAnalyticsApiClientCommunicationError("Usage data response was not an object")
 
         if not payload.get("operationSuccess", False):
             raise SensusAnalyticsApiClientCommunicationError(
-                f"Hourly data response reported errors: {payload.get('errors', [])}",
+                f"Usage data response reported errors: {payload.get('errors', [])}",
             )
 
         data = payload.get("data")
@@ -225,30 +356,37 @@ class SensusAnalyticsApiClient:
         if not usage_list:
             return []
         if not isinstance(usage_list, list):
-            raise SensusAnalyticsApiClientCommunicationError("Hourly data response did not include a usage list")
+            raise SensusAnalyticsApiClientCommunicationError("Usage data response did not include a usage list")
 
         units = usage_list[0]
-        if not isinstance(units, list) or len(units) < 3:
-            raise SensusAnalyticsApiClientCommunicationError("Hourly data response did not include units")
+        if not isinstance(units, list) or not units:
+            raise SensusAnalyticsApiClientCommunicationError("Usage data response did not include units")
+        unit_names = [str(unit).upper() for unit in units]
+        rain_index = next((index for index, unit in enumerate(unit_names) if unit in RAIN_UNITS), None)
+        temp_index = next((index for index, unit in enumerate(unit_names) if unit in TEMPERATURE_UNITS), None)
 
-        hourly_entries: list[dict[str, Any]] = []
-        for entry in usage_list[1:]:
-            if not isinstance(entry, list) or len(entry) < 4:
+        entries: list[dict[str, Any]] = []
+        for row in usage_list[1:]:
+            if not isinstance(row, list) or len(row) < 2 or not isinstance(row[0], int | float):
                 continue
-            timestamp, usage, rain, temp = entry[:4]
-            hourly_entries.append(
+            values = row[1:]
+
+            def _value(index: int | None, values: list[Any] = values) -> Any:
+                return values[index] if index is not None and index < len(values) else None
+
+            entries.append(
                 {
-                    "timestamp": timestamp,
-                    "usage": usage,
-                    "rain": rain,
-                    "temp": temp,
+                    "timestamp": int(row[0]),
+                    "usage": values[0],
+                    "rain": _value(rain_index),
+                    "temp": _value(temp_index),
                     "usage_unit": units[0],
-                    "rain_unit": units[1],
-                    "temp_unit": units[2],
+                    "rain_unit": units[rain_index] if rain_index is not None else None,
+                    "temp_unit": units[temp_index] if temp_index is not None else None,
                 },
             )
 
-        return hourly_entries
+        return entries
 
     @staticmethod
     def _start_end_timestamps(target_date: datetime) -> tuple[int, int]:

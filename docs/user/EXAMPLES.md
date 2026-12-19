@@ -34,7 +34,6 @@ type: entities
 title: Water Usage
 entities:
   - sensor.sensus_analytics_daily_usage
-  - sensor.sensus_analytics_meter_odometer
   - sensor.sensus_analytics_billing_usage
   - sensor.sensus_analytics_billing_cost
   - sensor.sensus_analytics_last_hour_usage

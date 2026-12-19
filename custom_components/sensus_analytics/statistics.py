@@ -1,8 +1,8 @@
-"""Import Sensus hourly water usage into Home Assistant long-term statistics.
+"""Import Sensus hourly usage (water, electric or gas) into Home Assistant long-term statistics.
 
 Sensus only publishes a day's hourly usage after that day has ended, so a sensor can never
-report water at the hour it was used. Instead, each hour is written as an external statistic
-(``sensus_analytics:<account>_<meter>_water_<unit>``) timestamped at the hour the water was
+report usage at the hour it happened. Instead, each hour is written as an external statistic
+(``sensus_analytics:<account>_<meter>_<commodity>_<unit>``) timestamped at the hour it was
 actually used, which lets the Energy dashboard match the Sensus portal day for day.
 
 Every successful coordinator refresh schedules an import run in the background:
@@ -36,21 +36,12 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.core import callback
 from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util, slugify
-from homeassistant.util.unit_conversion import VolumeConverter
+from homeassistant.util.unit_conversion import EnergyConverter, VolumeConverter
 
 from .api import SensusAnalyticsApiClientError
-from .const import (
-    CONF_ACCOUNT_NUMBER,
-    CONF_METER_NUMBER,
-    CONF_UNIT_TYPE,
-    DEFAULT_UNIT_TYPE,
-    DOMAIN,
-    LOGGER,
-    UNIT_CCF,
-    UNIT_GALLONS,
-)
-from .data import get_config_value
-from .utils.units import as_float, convert_volume, normalized_unit
+from .const import COMMODITY_WATER, CONF_ACCOUNT_NUMBER, CONF_METER_NUMBER, DOMAIN, LOGGER, UNIT_KWH
+from .utils.commodity import display_unit, entry_commodity
+from .utils.units import as_float, convert_usage, normalized_unit
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine
@@ -66,14 +57,14 @@ HISTORY_RETRIES = 3
 HISTORY_RETRY_DELAY = 2.0
 # Hours written per recorder job: keeps each database transaction short on multi-year imports
 IMPORT_CHUNK_SIZE = 31 * 24
-STATISTIC_NAME = "Sensus Analytics water usage"
+STATISTIC_NAME = "Sensus Analytics {commodity} usage"
 # Statistics keep more precision than the rounded sensor states (0.000001 CCF is about 0.0001 CF)
 VALUE_PRECISION = 6
 
 type HourlyUsage = dict[datetime, float]
 
 
-def build_statistic_id(account_number: str, meter_number: str, unit: str) -> str:
+def build_statistic_id(account_number: str, meter_number: str, unit: str, commodity: str = COMMODITY_WATER) -> str:
     """Return the external statistic id for a meter and display unit.
 
     The unit is part of the id so switching display units starts a new series instead of
@@ -81,27 +72,25 @@ def build_statistic_id(account_number: str, meter_number: str, unit: str) -> str
     """
     account = slugify(str(account_number)) or "account"
     meter = slugify(str(meter_number)) or "meter"
-    return f"{DOMAIN}:{account}_{meter}_water_{slugify(unit)}"
+    return f"{DOMAIN}:{account}_{meter}_{commodity}_{slugify(unit)}"
 
 
-def build_metadata(statistic_id: str, unit: str, name: str = STATISTIC_NAME) -> StatisticMetaData:
-    """Return the metadata for the water usage statistic."""
+def build_metadata(
+    statistic_id: str,
+    unit: str,
+    name: str = STATISTIC_NAME.format(commodity=COMMODITY_WATER),
+) -> StatisticMetaData:
+    """Return the metadata for the usage statistic."""
+    unit_class = EnergyConverter.UNIT_CLASS if unit == UNIT_KWH else VolumeConverter.UNIT_CLASS
     return StatisticMetaData(
         mean_type=StatisticMeanType.NONE,
         has_sum=True,
         name=name,
         source=DOMAIN,
         statistic_id=statistic_id,
-        unit_class=VolumeConverter.UNIT_CLASS,
+        unit_class=unit_class,
         unit_of_measurement=unit,
     )
-
-
-def display_unit(entry: SensusAnalyticsConfigEntry) -> str:
-    """Return the configured display unit, matching the sensors."""
-    if get_config_value(entry, CONF_UNIT_TYPE, DEFAULT_UNIT_TYPE) == UNIT_GALLONS:
-        return UNIT_GALLONS
-    return UNIT_CCF
 
 
 def hourly_usage(
@@ -124,7 +113,7 @@ def hourly_usage(
         if start.minute or start.second or start.microsecond:
             continue
         source_unit = normalized_unit(entry.get("usage_unit")) or normalized_unit(fallback_unit)
-        converted = convert_volume(usage, source_unit, target_unit)
+        converted = convert_usage(usage, source_unit, target_unit)
         if converted is None:
             return None
         usage_by_hour[start] = round(converted, VALUE_PRECISION)
@@ -151,7 +140,7 @@ def _local_day_start(day: date, local_tz: tzinfo) -> datetime:
 
 
 class SensusAnalyticsStatisticsImporter:
-    """Import Sensus hourly water usage as an external long-term statistic."""
+    """Import Sensus hourly usage as an external long-term statistic."""
 
     def __init__(self, hass: HomeAssistant, entry: SensusAnalyticsConfigEntry) -> None:
         """Initialize the importer."""
@@ -163,11 +152,13 @@ class SensusAnalyticsStatisticsImporter:
         # The previous day's data as of the last complete import
         self._fingerprint: tuple[Any, ...] | None = None
         self._unknown_unit_logged = False
+        self.commodity = entry_commodity(entry)
         self.unit = display_unit(entry)
         self.statistic_id = build_statistic_id(
             entry.data[CONF_ACCOUNT_NUMBER],
             entry.data[CONF_METER_NUMBER],
             self.unit,
+            self.commodity,
         )
 
     @property
@@ -188,9 +179,11 @@ class SensusAnalyticsStatisticsImporter:
     @property
     def _name(self) -> str:
         """Return the statistic name, adding the meter number when there are several meters."""
-        if len(self._hass.config_entries.async_entries(DOMAIN)) > 1:
-            return f"{STATISTIC_NAME} {self._entry.data[CONF_METER_NUMBER]}"
-        return STATISTIC_NAME
+        name = STATISTIC_NAME.format(commodity=self.commodity)
+        entries = self._hass.config_entries.async_entries(DOMAIN)
+        if sum(entry_commodity(entry) == self.commodity for entry in entries) > 1:
+            return f"{name} {self._entry.data[CONF_METER_NUMBER]}"
+        return name
 
     @callback
     def async_handle_coordinator_update(self) -> None:

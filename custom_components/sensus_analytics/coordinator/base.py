@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from custom_components.sensus_analytics.api import (
@@ -30,13 +30,12 @@ class SensusAnalyticsDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self) -> Any:
         """Fetch data from Sensus Analytics."""
         local_tz = dt_util.get_time_zone(self.hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
-        target_date = datetime.now(local_tz) - timedelta(days=1)
 
         try:
             return await self.config_entry.runtime_data.client.async_get_data(
                 account_number=self.config_entry.data[CONF_ACCOUNT_NUMBER],
                 meter_number=self.config_entry.data[CONF_METER_NUMBER],
-                target_date=target_date,
+                now=datetime.now(local_tz),
             )
         except SensusAnalyticsApiClientAuthenticationError as exception:
             LOGGER.warning("Authentication error - %s", exception)

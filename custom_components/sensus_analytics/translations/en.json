@@ -11,22 +11,37 @@
           "password": "Password",
           "account_number": "Account Number",
           "meter_number": "Meter Number",
+          "commodity": "Utility"
+        },
+        "data_description": {
+          "base_url": "The address of your utility's Sensus Analytics portal, as shown in your browser when you sign in.",
+          "username": "The username you sign in to the portal with.",
+          "password": "The password you sign in to the portal with.",
+          "account_number": "Your utility account number, as shown in the portal.",
+          "meter_number": "The meter to read. Add the integration once per meter.",
+          "commodity": "Which kind of meter this is."
+        }
+      },
+      "water": {
+        "title": "Water meter settings",
+        "description": "Choose how water usage is shown. Pricing is optional: leave the tier 1 price empty if you don't want cost sensors.",
+        "data": {
           "unit_type": "Unit Type",
-          "tier1_gallons": "Tier 1 Limit",
           "tier1_price": "Tier 1 Price",
-          "tier2_gallons": "Tier 2 Limit",
+          "tier1_gallons": "Tier 1 Limit",
           "tier2_price": "Tier 2 Price",
+          "tier2_gallons": "Tier 2 Limit",
           "tier3_price": "Tier 3 Price",
           "service_fee": "Service Fee"
         },
         "data_description": {
           "unit_type": "Display usage values in CCF (100 cubic feet) or gallons. Tier limits and prices below use this same unit.",
+          "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill. Leave empty to skip the cost sensors.",
           "tier1_gallons": "How much usage is billed at the tier 1 price before tier 2 starts, in your display unit. Leave at 0 if you have a single flat rate.",
-          "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill.",
-          "tier2_gallons": "How much usage is billed at the tier 2 price before tier 3 starts, in your display unit. Leave at 0 if you have two tiers or fewer.",
           "tier2_price": "Tier 2 price per display unit.",
+          "tier2_gallons": "How much usage is billed at the tier 2 price before tier 3 starts, in your display unit. Leave at 0 if you have two tiers or fewer.",
           "tier3_price": "Tier 3 price per display unit.",
-          "service_fee": "Fixed billing service fee."
+          "service_fee": "Fixed monthly service fee, added to the billing cost."
         }
       },
       "reconfigure": {
@@ -52,7 +67,8 @@
     "error": {
       "auth": "Authentication failed.",
       "connection": "Unable to connect to Sensus Analytics.",
-      "unknown": "Unknown error occurred."
+      "unknown": "Unknown error occurred.",
+      "meter_not_found": "The account has no meter with that number for the selected utility."
     },
     "abort": {
       "already_configured": "This account and meter are already configured.",
@@ -77,13 +93,14 @@
         "data_description": {
           "unit_type": "Display usage values in CCF (100 cubic feet) or gallons. Tier limits and prices below use this same unit.",
           "tier1_gallons": "How much usage is billed at the tier 1 price before tier 2 starts, in your display unit. Leave at 0 if you have a single flat rate.",
-          "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill.",
+          "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill. Leave empty to skip the cost sensors.",
           "tier2_gallons": "How much usage is billed at the tier 2 price before tier 3 starts, in your display unit. Leave at 0 if you have two tiers or fewer.",
           "tier2_price": "Tier 2 price per display unit.",
           "tier3_price": "Tier 3 price per display unit.",
-          "service_fee": "Fixed billing service fee.",
+          "service_fee": "Fixed monthly service fee, added to the billing cost.",
           "update_interval_minutes": "How often to refresh data from Sensus Analytics."
-        }
+        },
+        "description": "Water meters can also change the display unit and the optional pricing; leave the tier 1 price empty to remove the cost sensors."
       }
     }
   },
@@ -114,7 +131,7 @@
     },
     "import_history": {
       "name": "Import history",
-      "description": "Imports older hourly water usage from Sensus Analytics into the Energy dashboard statistic. Runs in the background, one request per day, and shows a notification when it finishes.",
+      "description": "Imports older hourly usage from Sensus Analytics into the Energy dashboard statistic. Runs in the background, one request per day, and shows a notification when it finishes.",
       "fields": {
         "start_date": {
           "name": "Start date",
@@ -150,9 +167,6 @@
       "meter_latitude": {
         "name": "Meter Latitude"
       },
-      "meter_odometer": {
-        "name": "Meter Odometer"
-      },
       "billing_usage": {
         "name": "Billing Usage"
       },
@@ -173,6 +187,15 @@
       },
       "last_hour_timestamp": {
         "name": "Last Hour Timestamp"
+      }
+    }
+  },
+  "selector": {
+    "commodity": {
+      "options": {
+        "water": "Water",
+        "electric": "Electric",
+        "gas": "Gas"
       }
     }
   }

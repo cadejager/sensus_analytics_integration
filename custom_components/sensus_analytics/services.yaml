@@ -3,7 +3,7 @@ reload_data:
   description: "Fetches the latest data from Sensus Analytics for all configured meters."
 import_history:
   name: Import history
-  description: "Imports older hourly water usage from Sensus Analytics into the Energy dashboard statistic. Runs in the background, one request per day, and shows a notification when it finishes."
+  description: "Imports older hourly usage from Sensus Analytics into the Energy dashboard statistic. Runs in the background, one request per day, and shows a notification when it finishes."
   fields:
     start_date:
       name: Start date
