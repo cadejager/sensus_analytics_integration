@@ -40,6 +40,7 @@ from homeassistant.util.unit_conversion import EnergyConverter, VolumeConverter
 
 from .api import SensusAnalyticsApiClientError
 from .const import COMMODITY_WATER, CONF_ACCOUNT_NUMBER, CONF_METER_NUMBER, DOMAIN, LOGGER, UNIT_KWH
+from .cost_statistics import COST_NAME, SensusAnalyticsCostStatistics, build_cost_statistic_id
 from .utils.commodity import display_unit, entry_commodity
 from .utils.units import as_float, convert_usage, normalized_unit
 
@@ -160,6 +161,17 @@ class SensusAnalyticsStatisticsImporter:
             self.unit,
             self.commodity,
         )
+        self.cost = SensusAnalyticsCostStatistics(
+            hass,
+            entry,
+            statistic_id=build_cost_statistic_id(
+                entry.data[CONF_ACCOUNT_NUMBER],
+                entry.data[CONF_METER_NUMBER],
+                self.commodity,
+            ),
+            usage_statistic_id=self.statistic_id,
+            name_fn=lambda: self._with_meter_number(COST_NAME.format(commodity=self.commodity)),
+        )
 
     @property
     def _local_tz(self) -> tzinfo:
@@ -179,7 +191,10 @@ class SensusAnalyticsStatisticsImporter:
     @property
     def _name(self) -> str:
         """Return the statistic name, adding the meter number when there are several meters."""
-        name = STATISTIC_NAME.format(commodity=self.commodity)
+        return self._with_meter_number(STATISTIC_NAME.format(commodity=self.commodity))
+
+    def _with_meter_number(self, name: str) -> str:
+        """Add the meter number to a statistic name when there are several meters of this commodity."""
         entries = self._hass.config_entries.async_entries(DOMAIN)
         if sum(entry_commodity(entry) == self.commodity for entry in entries) > 1:
             return f"{name} {self._entry.data[CONF_METER_NUMBER]}"
@@ -245,6 +260,8 @@ class SensusAnalyticsStatisticsImporter:
 
     async def _async_import(self) -> None:
         """Import the hourly usage (called with the lock held)."""
+        if self.cost.month_cost is None:
+            await self.cost.async_load_month_cost()
         coordinator_data = self._entry.runtime_data.coordinator.data or {}
         fallback_unit = coordinator_data.get("usageUnit")
         yesterday = hourly_usage(coordinator_data.get("hourly_usage_data") or [], self.unit, fallback_unit)
@@ -287,6 +304,8 @@ class SensusAnalyticsStatisticsImporter:
 
         LOGGER.debug("Adding %s hourly statistics for %s from %s", len(statistics), self.statistic_id, write_start)
         async_add_external_statistics(self._hass, build_metadata(self.statistic_id, self.unit, self._name), statistics)
+        written = {start: value for start, value in usage.items() if start >= write_start}
+        await self._async_update_cost(written, reprice_written=True)
         if complete:
             self._fingerprint = fingerprint
 
@@ -459,6 +478,14 @@ class SensusAnalyticsStatisticsImporter:
                 statistics[index : index + IMPORT_CHUNK_SIZE],
             )
         await recorder.async_block_till_done()
+        await self._async_update_cost(merged, reprice_written=False)
+
+    async def _async_update_cost(self, written: HourlyUsage, *, reprice_written: bool) -> None:
+        """Price the written hours and refresh the cost sensors."""
+        if not self.cost.enabled:
+            return
+        await self.cost.async_update(written, reprice_written=reprice_written)
+        self._entry.runtime_data.coordinator.async_update_listeners()
 
     def _warn_unknown_unit(self) -> None:
         """Log once that the Sensus usage unit can't be converted to the display unit."""

@@ -49,7 +49,7 @@ Each entry creates one meter device with sensors for:
 - Meter address, ID, latitude, and longitude
 - Last read timestamp
 - Monthly usage (the current calendar month so far)
-- Monthly cost and daily fee (water meters with a price only)
+- Monthly cost and daily fee (water and electric meters with prices only)
 - Last-hour usage and timestamp from the previous day, temperature, and rainfall for water meters
 
 ## Options
@@ -57,7 +57,8 @@ Each entry creates one meter device with sensors for:
 Use **Configure** on the integration entry to update:
 
 - Display unit (`CCF` or `gal`, water only)
-- Tiered price settings and service fee (water only, optional)
+- Tiered price settings and service fee (water, optional)
+- Time-of-day prices and service fee (electric, optional)
 - Polling interval
 
 Use **Reconfigure** to update the Sensus Analytics URL, credentials, account number, or meter number. Display unit and pricing are changed through **Configure**.

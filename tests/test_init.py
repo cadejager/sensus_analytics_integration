@@ -25,6 +25,10 @@ from custom_components.sensus_analytics.const import (
     CONF_METER_NUMBER,
     CONF_SERVICE_FEE,
     CONF_TIER1_PRICE,
+    CONF_TOD_HIGH_END,
+    CONF_TOD_HIGH_PRICE,
+    CONF_TOD_HIGH_START,
+    CONF_TOD_LOW_PRICE,
     CONF_UNIT_TYPE,
     CONF_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
@@ -312,7 +316,7 @@ async def test_migration_keeps_water_sensors_and_drops_odometer(hass: HomeAssist
 
 
 async def test_electric_entry_via_config_flow(hass: HomeAssistant, mock_get_data: AsyncMock) -> None:
-    """An electric meter skips the water step and gets energy sensors without cost or weather."""
+    """An electric meter without prices gets energy sensors without cost or rainfall."""
     with (
         patch.object(SensusAnalyticsApiClient, "async_authenticate", AsyncMock()),
         patch.object(SensusAnalyticsApiClient, "async_get_meter_details", AsyncMock()),
@@ -322,6 +326,8 @@ async def test_electric_entry_via_config_flow(hass: HomeAssistant, mock_get_data
             result["flow_id"],
             {**CONNECTION_DATA, CONF_COMMODITY: COMMODITY_ELECTRIC},
         )
+        assert result["step_id"] == "electric"
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -332,6 +338,40 @@ async def test_electric_entry_via_config_flow(hass: HomeAssistant, mock_get_data
     assert state.attributes["unit_of_measurement"] == "kWh"
     assert hass.states.get("sensor.sensus_analytics_electric_monthly_cost") is None
     assert hass.states.get("sensor.sensus_analytics_electric_last_hour_rainfall") is None
+
+
+async def test_electric_entry_with_time_of_day_prices(hass: HomeAssistant, mock_get_data: AsyncMock) -> None:
+    """The electric step rejects a period without distinct hours, then creates cost sensors."""
+    prices = {
+        CONF_TOD_LOW_PRICE: 0.11,
+        CONF_TOD_HIGH_PRICE: 0.197,
+        CONF_TOD_HIGH_START: "17",
+        CONF_TOD_HIGH_END: "17",
+        CONF_SERVICE_FEE: 10.0,
+    }
+    with (
+        patch.object(SensusAnalyticsApiClient, "async_authenticate", AsyncMock()),
+        patch.object(SensusAnalyticsApiClient, "async_get_meter_details", AsyncMock()),
+    ):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {**CONNECTION_DATA, CONF_COMMODITY: COMMODITY_ELECTRIC},
+        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], prices)
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"] == {CONF_TOD_HIGH_START: "period_hours"}
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {**prices, CONF_TOD_HIGH_END: "23"},
+        )
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_TOD_HIGH_END] == "23"
+    assert hass.states.get("sensor.sensus_analytics_electric_monthly_cost") is not None
+    assert hass.states.get("sensor.sensus_analytics_electric_daily_fee") is not None
 
 
 async def test_water_entry_without_price_has_no_cost_sensors(hass: HomeAssistant, mock_get_data: AsyncMock) -> None:

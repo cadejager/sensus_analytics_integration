@@ -44,6 +44,32 @@
           "service_fee": "Fixed monthly service fee, added to the monthly cost."
         }
       },
+      "electric": {
+        "title": "Electric pricing",
+        "description": "Pricing is optional: leave the low price empty if you don't want cost tracking. Add per-kWh charges such as fuel or delivery into each price.",
+        "data": {
+          "tod_low_price": "Low Price",
+          "tod_high_price": "High Price",
+          "tod_high_start": "High Starts At",
+          "tod_high_end": "High Ends At",
+          "tod_mid_price": "Mid Price",
+          "tod_mid_start": "Mid Starts At",
+          "tod_mid_end": "Mid Ends At",
+          "tod_weekends_low": "Weekends at the Low Price",
+          "service_fee": "Service Fee"
+        },
+        "data_description": {
+          "tod_low_price": "Price per kWh for every hour outside the high and mid periods. Leave empty to skip electric cost.",
+          "tod_high_price": "Price per kWh during the high period. Leave empty for a single flat rate.",
+          "tod_high_start": "First hour of the high period.",
+          "tod_high_end": "The high period runs up to, but not including, this hour. It may end after midnight.",
+          "tod_mid_price": "Price per kWh during the optional mid period. Where high and mid overlap, the high price applies.",
+          "tod_mid_start": "First hour of the mid period.",
+          "tod_mid_end": "The mid period runs up to, but not including, this hour.",
+          "tod_weekends_low": "Bill every hour on Saturday and Sunday at the low price.",
+          "service_fee": "Fixed monthly charge, added to the monthly cost."
+        }
+      },
       "reconfigure": {
         "title": "Reconfigure Sensus Analytics",
         "description": "Update the Sensus Analytics connection and meter settings. To change the display unit or pricing, use the integration's options.",
@@ -68,7 +94,9 @@
       "auth": "Authentication failed.",
       "connection": "Unable to connect to Sensus Analytics.",
       "unknown": "Unknown error occurred.",
-      "meter_not_found": "The account has no meter with that number for the selected utility."
+      "meter_not_found": "The account has no meter with that number for the selected utility.",
+      "period_hours": "Choose a start and an end hour that differ.",
+      "low_price_required": "Enter the low price to use the other electric prices."
     },
     "abort": {
       "already_configured": "This account and meter are already configured.",
@@ -88,7 +116,15 @@
           "tier2_price": "Tier 2 Price",
           "tier3_price": "Tier 3 Price",
           "service_fee": "Service Fee",
-          "update_interval_minutes": "Update Interval"
+          "update_interval_minutes": "Update Interval",
+          "tod_low_price": "Low Price",
+          "tod_high_price": "High Price",
+          "tod_high_start": "High Starts At",
+          "tod_high_end": "High Ends At",
+          "tod_mid_price": "Mid Price",
+          "tod_mid_start": "Mid Starts At",
+          "tod_mid_end": "Mid Ends At",
+          "tod_weekends_low": "Weekends at the Low Price"
         },
         "data_description": {
           "unit_type": "Display usage values in CCF (100 cubic feet) or gallons. Tier limits and prices below use this same unit.",
@@ -98,10 +134,22 @@
           "tier2_price": "Tier 2 price per display unit.",
           "tier3_price": "Tier 3 price per display unit.",
           "service_fee": "Fixed monthly service fee, added to the monthly cost.",
-          "update_interval_minutes": "How often to refresh data from Sensus Analytics."
+          "update_interval_minutes": "How often to refresh data from Sensus Analytics.",
+          "tod_low_price": "Price per kWh for every hour outside the high and mid periods. Leave empty to skip electric cost.",
+          "tod_high_price": "Price per kWh during the high period. Leave empty for a single flat rate.",
+          "tod_high_start": "First hour of the high period.",
+          "tod_high_end": "The high period runs up to, but not including, this hour. It may end after midnight.",
+          "tod_mid_price": "Price per kWh during the optional mid period. Where high and mid overlap, the high price applies.",
+          "tod_mid_start": "First hour of the mid period.",
+          "tod_mid_end": "The mid period runs up to, but not including, this hour.",
+          "tod_weekends_low": "Bill every hour on Saturday and Sunday at the low price."
         },
-        "description": "Water meters can also change the display unit and the optional pricing; leave the tier 1 price empty to remove the cost sensors."
+        "description": "Water meters can also change the display unit and the optional tiered pricing; electric meters, the optional time-of-day pricing. Leave the tier 1 price or the low price empty to remove the cost sensors."
       }
+    },
+    "error": {
+      "period_hours": "Choose a start and an end hour that differ.",
+      "low_price_required": "Enter the low price to use the other electric prices."
     }
   },
   "exceptions": {
