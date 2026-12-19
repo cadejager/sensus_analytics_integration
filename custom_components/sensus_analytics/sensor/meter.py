@@ -1,4 +1,4 @@
-"""Water usage sensors for Sensus Analytics."""
+"""Meter usage sensors for Sensus Analytics (water, electric and gas)."""
 
 from __future__ import annotations
 
@@ -8,26 +8,28 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 from custom_components.sensus_analytics.const import (
+    COMMODITY_WATER,
     CONF_SERVICE_FEE,
     CONF_TIER1_GALLONS,
     CONF_TIER1_PRICE,
     CONF_TIER2_GALLONS,
     CONF_TIER2_PRICE,
     CONF_TIER3_PRICE,
-    CONF_UNIT_TYPE,
-    DEFAULT_NAME,
-    DEFAULT_SERVICE_FEE,
-    DEFAULT_TIER1_PRICE,
-    DEFAULT_UNIT_TYPE,
-    UNIT_CCF,
     UNIT_GALLONS,
+    UNIT_KWH,
 )
 from custom_components.sensus_analytics.coordinator import SensusAnalyticsDataUpdateCoordinator
-from custom_components.sensus_analytics.data import get_config_value
+from custom_components.sensus_analytics.data import SensusAnalyticsConfigEntry, get_config_value
 from custom_components.sensus_analytics.entity import SensusAnalyticsEntity
+from custom_components.sensus_analytics.utils.commodity import (
+    DEVICE_CLASSES,
+    device_name,
+    display_unit,
+    entry_commodity,
+)
 from custom_components.sensus_analytics.utils.units import (
     as_float as _as_float,
-    convert_volume,
+    convert_usage,
     normalized_unit as _normalized_unit,
 )
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription, SensorStateClass
@@ -48,6 +50,12 @@ class SensusAnalyticsSensorEntityDescription(SensorEntityDescription):
     value_fn: ValueFn
     unit_fn: UnitFn | None = None
     last_reset_fn: LastResetFn | None = None
+    # Usage sensors take the commodity's device class (water, energy or gas)
+    usage: bool = False
+    # Only created for these commodities; None means every commodity
+    commodities: frozenset[str] | None = None
+    # Only created when a water price is configured
+    cost: bool = False
     # The value depends on the current clock hour, so re-evaluate it at the top of every hour
     # instead of waiting for the next poll
     refresh_hourly: bool = False
@@ -64,11 +72,8 @@ def _api_usage_unit(coordinator: SensusAnalyticsDataUpdateCoordinator) -> str | 
 
 
 def _configured_usage_unit(coordinator: SensusAnalyticsDataUpdateCoordinator) -> str:
-    """Return the configured display usage unit."""
-    configured = get_config_value(coordinator.config_entry, CONF_UNIT_TYPE, DEFAULT_UNIT_TYPE)
-    if configured == UNIT_GALLONS:
-        return UNIT_GALLONS
-    return UNIT_CCF
+    """Return the display usage unit."""
+    return display_unit(coordinator.config_entry)
 
 
 def _convert_usage(
@@ -85,12 +90,12 @@ def _convert_usage(
     source = _normalized_unit(source_unit) or _api_usage_unit(coordinator)
     target = target_unit or _configured_usage_unit(coordinator)
 
-    converted = convert_volume(usage_float, source, target)
-    if source == target or converted is None:
-        return round(usage_float, 2)
-    if target == UNIT_GALLONS:
+    converted = convert_usage(usage_float, source, target)
+    if converted is None:
+        return round(usage_float, 3 if target == UNIT_KWH else 2)
+    if target == UNIT_GALLONS and source != target:
         return round(converted)
-    return round(converted, 2)
+    return round(converted, 3 if target == UNIT_KWH else 2)
 
 
 def _usage_unit(coordinator: SensusAnalyticsDataUpdateCoordinator) -> str:
@@ -124,11 +129,6 @@ def _last_read(coordinator: SensusAnalyticsDataUpdateCoordinator) -> datetime | 
         return None
 
 
-def _meter_odometer(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | int | None:
-    """Return cumulative meter usage."""
-    return _convert_usage(coordinator, _data(coordinator).get("latestReadUsage"))
-
-
 def _billing_usage(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | int | None:
     """Return billing usage."""
     return _convert_usage(coordinator, _data(coordinator).get("billingUsage"))
@@ -160,11 +160,11 @@ def _calculate_tiered_cost(
         return None
 
     tier1_limit = _option_float(coordinator, CONF_TIER1_GALLONS)
-    tier1_price = _option_float(coordinator, CONF_TIER1_PRICE, DEFAULT_TIER1_PRICE)
+    tier1_price = _option_float(coordinator, CONF_TIER1_PRICE)
     tier2_limit = _option_float(coordinator, CONF_TIER2_GALLONS)
     tier2_price = _option_float(coordinator, CONF_TIER2_PRICE)
     tier3_price = _option_float(coordinator, CONF_TIER3_PRICE)
-    service_fee = _option_float(coordinator, CONF_SERVICE_FEE, DEFAULT_SERVICE_FEE)
+    service_fee = _option_float(coordinator, CONF_SERVICE_FEE)
 
     cost = service_fee if include_service_fee else 0
     if tier1_limit == 0:
@@ -268,6 +268,7 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         label="Daily Usage",
         value_fn=_daily_usage,
         unit_fn=_usage_unit,
+        usage=True,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL,
         last_reset_fn=_start_of_local_day,
@@ -312,20 +313,12 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         native_unit_of_measurement="°",
     ),
     SensusAnalyticsSensorEntityDescription(
-        key="meter_odometer",
-        translation_key="meter_odometer",
-        label="Meter Odometer",
-        value_fn=_meter_odometer,
-        unit_fn=_usage_unit,
-        device_class=SensorDeviceClass.WATER,
-        state_class=SensorStateClass.TOTAL_INCREASING,
-    ),
-    SensusAnalyticsSensorEntityDescription(
         key="billing_usage",
         translation_key="billing_usage",
         label="Billing Usage",
         value_fn=_billing_usage,
         unit_fn=_usage_unit,
+        usage=True,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL,
         last_reset_fn=_start_of_billing_month,
@@ -335,6 +328,7 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         translation_key="billing_cost",
         label="Billing Cost",
         value_fn=_billing_cost,
+        cost=True,
         unit_fn=_currency,
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
@@ -345,6 +339,7 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         translation_key="daily_fee",
         label="Daily Fee",
         value_fn=_daily_fee,
+        cost=True,
         unit_fn=_currency,
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
@@ -356,6 +351,7 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         label="Last Hour Usage",
         value_fn=_last_hour_usage,
         unit_fn=_usage_unit,
+        usage=True,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL,
         last_reset_fn=_previous_hour,
@@ -366,6 +362,7 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         translation_key="last_hour_rainfall",
         label="Last Hour Rainfall",
         value_fn=_last_hour_rainfall,
+        commodities=frozenset({COMMODITY_WATER}),
         native_unit_of_measurement="in",
         refresh_hourly=True,
     ),
@@ -374,6 +371,7 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         translation_key="last_hour_temperature",
         label="Last Hour Temperature",
         value_fn=_last_hour_temperature,
+        commodities=frozenset({COMMODITY_WATER}),
         native_unit_of_measurement="°F",
         refresh_hourly=True,
     ),
@@ -388,6 +386,18 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
 )
 
 
+def entity_descriptions_for(entry: SensusAnalyticsConfigEntry) -> list[SensusAnalyticsSensorEntityDescription]:
+    """Return the sensors an entry gets: per its commodity, and cost only when a price is set."""
+    commodity = entry_commodity(entry)
+    has_price = commodity == COMMODITY_WATER and _as_float(get_config_value(entry, CONF_TIER1_PRICE)) is not None
+    return [
+        description
+        for description in ENTITY_DESCRIPTIONS
+        if (description.commodities is None or commodity in description.commodities)
+        and (has_price or not description.cost)
+    ]
+
+
 class SensusAnalyticsSensor(SensorEntity, SensusAnalyticsEntity):
     """Representation of a Sensus Analytics sensor."""
 
@@ -400,7 +410,9 @@ class SensusAnalyticsSensor(SensorEntity, SensusAnalyticsEntity):
     ) -> None:
         """Initialize the sensor."""
         super().__init__(coordinator, entity_description)
-        self._attr_name = f"{DEFAULT_NAME} {entity_description.label}"
+        self._attr_name = f"{device_name(coordinator.config_entry)} {entity_description.label}"
+        if entity_description.usage:
+            self._attr_device_class = DEVICE_CLASSES[entry_commodity(coordinator.config_entry)]
 
     async def async_added_to_hass(self) -> None:
         """Register the hourly refresh for clock-dependent sensors."""

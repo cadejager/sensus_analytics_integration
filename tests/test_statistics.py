@@ -199,23 +199,26 @@ def _expected_ccf(day: date, usage_fn: UsageFn = _default_usage) -> list[float]:
 
 
 @pytest.mark.parametrize(
-    ("unit", "statistic_id"),
+    ("commodity", "unit", "statistic_id", "unit_class"),
     [
-        (UNIT_CCF, "sensus_analytics:123_456_water_ccf"),
-        (UNIT_GALLONS, "sensus_analytics:123_456_water_gal"),
+        ("water", UNIT_CCF, "sensus_analytics:123_456_water_ccf", "volume"),
+        ("water", UNIT_GALLONS, "sensus_analytics:123_456_water_gal", "volume"),
+        ("electric", "kWh", "sensus_analytics:123_456_electric_kwh", "energy"),
+        ("gas", UNIT_CCF, "sensus_analytics:123_456_gas_ccf", "volume"),
     ],
 )
-def test_statistic_id_and_metadata(unit: str, statistic_id: str) -> None:
-    """The display unit is part of the id and the metadata describes a volume sum."""
-    assert build_statistic_id("123", "456", unit) == statistic_id
+def test_statistic_id_and_metadata(commodity: str, unit: str, statistic_id: str, unit_class: str) -> None:
+    """The commodity and display unit are part of the id and the metadata describes a sum."""
+    assert build_statistic_id("123", "456", unit, commodity) == statistic_id
     assert valid_statistic_id(statistic_id)
 
-    metadata = build_metadata(statistic_id, unit)
+    name = STATISTIC_NAME.format(commodity=commodity)
+    metadata = build_metadata(statistic_id, unit, name)
     assert metadata["statistic_id"] == statistic_id
     assert metadata["source"] == DOMAIN
-    assert metadata["name"] == STATISTIC_NAME
+    assert metadata["name"] == name
     assert metadata["unit_of_measurement"] == unit
-    assert metadata["unit_class"] == "volume"
+    assert metadata["unit_class"] == unit_class
     assert metadata["has_sum"] is True
     assert metadata["mean_type"] is StatisticMeanType.NONE
 
@@ -676,7 +679,7 @@ async def test_no_data_at_all_is_reported(
     assert sensus.fetched == _days(date(2026, 9, 1), YESTERDAY - timedelta(days=1))
     assert await _rows(hass) == []
     message = next(iter(notifications.values()))["message"]
-    assert "no hourly water usage from September 1, 2026 onwards" in message
+    assert "no hourly usage from September 1, 2026 onwards" in message
 
 
 async def test_failed_day_writes_nothing(

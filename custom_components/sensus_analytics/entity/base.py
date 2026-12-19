@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from custom_components.sensus_analytics.const import ATTRIBUTION, CONF_BASE_URL, DEFAULT_NAME, DOMAIN
+from custom_components.sensus_analytics.const import ATTRIBUTION, CONF_BASE_URL, DOMAIN
 from custom_components.sensus_analytics.coordinator import SensusAnalyticsDataUpdateCoordinator
+from custom_components.sensus_analytics.utils.commodity import device_name, meter_model
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -34,8 +35,8 @@ class SensusAnalyticsEntity(CoordinatorEntity[SensusAnalyticsDataUpdateCoordinat
                     coordinator.config_entry.entry_id,
                 ),
             },
-            name=DEFAULT_NAME,
+            name=device_name(coordinator.config_entry),
             manufacturer="Sensus",
-            model="Water Meter",
+            model=meter_model(coordinator.config_entry),
             configuration_url=coordinator.config_entry.data.get(CONF_BASE_URL),
         )

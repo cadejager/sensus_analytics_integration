@@ -19,9 +19,6 @@
       "meter_latitude": {
         "default": "mdi:latitude"
       },
-      "meter_odometer": {
-        "default": "mdi:water"
-      },
       "billing_usage": {
         "default": "mdi:water"
       },

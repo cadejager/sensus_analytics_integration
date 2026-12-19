@@ -9,7 +9,8 @@ Architecture:
 Exception hierarchy:
     SensusAnalyticsApiClientError (base)
     ├── SensusAnalyticsApiClientCommunicationError (network/timeout/server error)
-    └── SensusAnalyticsApiClientAuthenticationError (rejected credentials)
+    ├── SensusAnalyticsApiClientAuthenticationError (rejected credentials)
+    └── SensusAnalyticsApiClientMeterNotFoundError (no such meter for the commodity)
 
 Coordinator exception mapping:
     ApiClientAuthenticationError → ConfigEntryAuthFailed (triggers reauth)
@@ -22,6 +23,7 @@ from .client import (
     SensusAnalyticsApiClientAuthenticationError,
     SensusAnalyticsApiClientCommunicationError,
     SensusAnalyticsApiClientError,
+    SensusAnalyticsApiClientMeterNotFoundError,
 )
 
 __all__ = [
@@ -29,4 +31,5 @@ __all__ = [
     "SensusAnalyticsApiClientAuthenticationError",
     "SensusAnalyticsApiClientCommunicationError",
     "SensusAnalyticsApiClientError",
+    "SensusAnalyticsApiClientMeterNotFoundError",
 ]

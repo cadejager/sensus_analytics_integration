@@ -6,27 +6,27 @@
 [![hacs][hacsbadge]][hacs]
 ![Project Maintenance][maintenance-shield]
 
-A custom Home Assistant integration that monitors water usage from Sensus Analytics.
+A custom Home Assistant integration that monitors water, electric, and gas usage from Sensus Analytics.
 
 ## Features
 
-- Daily water usage
-- Native and configurable usage units
+- Water, electric, and gas meters (add the integration once per meter)
+- Today's usage and this month's (billing) usage
+- Native and configurable usage units (water: CCF or gallons; electric: kWh; gas: CCF)
 - Meter address, ID, latitude, and longitude
-- Last meter read timestamp
-- Meter odometer and billing usage
-- Estimated billing cost and daily usage fee from tiered pricing
-- Last-hour usage, rainfall, temperature, and timestamp from the previous day
-- Hourly water usage in the Energy dashboard, recorded on the correct day and at the correct hour
+- Last read timestamp (the latest hour, or day, with recorded usage)
+- Optional estimated water billing cost and daily usage fee from tiered pricing
+- Last-hour usage and timestamp from the previous day, plus rainfall and temperature for water meters
+- Hourly usage in the Energy dashboard, recorded on the correct day and at the correct hour
 - UI setup, reconfiguration, reauthentication, and options flow
 - Manual `sensus_analytics.reload_data` action
 - `sensus_analytics.import_history` action to import older hourly history into the Energy dashboard
 
 **This integration sets up the following platform.**
 
-| Platform | Description                                                               |
-| -------- | ------------------------------------------------------------------------- |
-| `sensor` | Water usage, meter details, billing estimates, and hourly comparison data |
+| Platform | Description                                                                  |
+| -------- | ---------------------------------------------------------------------------- |
+| `sensor` | Usage, meter details, optional billing estimates, and hourly comparison data |
 
 ## Quick Start
 
@@ -62,21 +62,30 @@ The setup flow asks for:
 | Username       | Yes      | Your Sensus Analytics username                                                          |
 | Password       | Yes      | Your Sensus Analytics password                                                          |
 | Account Number | Yes      | Your Sensus Analytics account number                                                    |
-| Meter Number   | Yes      | Your water meter number                                                                 |
-| Unit Type      | Yes      | Display usage as `CCF` or `gal`                                                         |
-| Tier 1 Limit   | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit             |
-| Tier 1 Price   | Yes      | Tier 1 price per display unit (per CCF or per gallon)                                   |
-| Tier 2 Limit   | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit             |
-| Tier 2 Price   | No       | Tier 2 price per display unit                                                           |
-| Tier 3 Price   | No       | Tier 3 price per display unit                                                           |
-| Service Fee    | Yes      | Fixed service fee for billing estimates                                                 |
+| Meter Number   | Yes      | The meter to read                                                                       |
+| Utility        | Yes      | `Water`, `Electric`, or `Gas`                                                           |
+
+For a water meter, a second step asks for:
+
+| Name         | Required | Description                                                                            |
+| ------------ | -------- | -------------------------------------------------------------------------------------- |
+| Unit Type    | Yes      | Display usage as `CCF` or `gal`                                                        |
+| Tier 1 Price | No       | Tier 1 price per display unit (per CCF or per gallon); leave empty for no cost sensors |
+| Tier 1 Limit | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit            |
+| Tier 2 Price | No       | Tier 2 price per display unit                                                          |
+| Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit            |
+| Tier 3 Price | No       | Tier 3 price per display unit                                                          |
+| Service Fee  | No       | Fixed monthly service fee for billing estimates                                        |
+
+Electric and gas meters have no pricing: variable and time-of-day rates can't be estimated from a flat price.
+To track several meters, add the integration once for each.
 
 > [!IMPORTANT]
 > You need a username and password that work directly on your Sensus Analytics site's own login page. Some cities, such as Houston, have you sign in through the city's water billing website instead, which then passes you on to Sensus (single sign-on). Those logins are not supported yet. To check yours, open your Base URL in a browser: if it sends you to a different website to sign in, your account uses single sign-on.
 
 ### Pricing
 
-The billing cost and daily fee sensors are estimates based on the prices you enter.
+The billing cost and daily fee sensors are estimates based on the prices you enter. They are optional and only exist for water meters with a Tier 1 Price; clear the price in the options to remove them.
 
 - **Tier limits and prices use your display unit.** If Unit Type is `CCF`, enter your price per CCF and tier limits in CCF. If it is `gal`, use gallons. Easiest: pick the Unit Type your water bill uses, then copy its numbers as-is.
 - **Tier limits are optional.** They are blank by default; leave a limit blank (or 0) when you don't need it.
@@ -88,14 +97,15 @@ The billing cost and daily fee sensors are estimates based on the prices you ent
 
 After setup, use **Settings** -> **Devices & Services** -> **Sensus Analytics** -> **Configure** to update:
 
-- Display unit
-- Tiered pricing
-- Service fee
+- Display unit (water)
+- Tiered pricing and service fee (water)
 - Update interval
 
 Use **Reconfigure** to update the URL, credentials, account number, or meter number.
 
 ## Sensor Entities
+
+Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters use `sensor.sensus_analytics_electric_` and `sensor.sensus_analytics_gas_`. Billing cost and daily fee need a water price; rainfall and temperature are water-only.
 
 - `sensor.sensus_analytics_daily_usage`
 - `sensor.sensus_analytics_native_usage_unit`
@@ -104,7 +114,6 @@ Use **Reconfigure** to update the URL, credentials, account number, or meter num
 - `sensor.sensus_analytics_meter_longitude`
 - `sensor.sensus_analytics_meter_id`
 - `sensor.sensus_analytics_meter_latitude`
-- `sensor.sensus_analytics_meter_odometer`
 - `sensor.sensus_analytics_billing_usage`
 - `sensor.sensus_analytics_billing_cost`
 - `sensor.sensus_analytics_daily_fee`
@@ -115,20 +124,20 @@ Use **Reconfigure** to update the URL, credentials, account number, or meter num
 
 ## Energy Dashboard
 
-The integration imports Sensus hourly usage into Home Assistant's long-term statistics as **Sensus Analytics water usage**. Each hour's water is recorded on the **same day and at the same hour it was actually used**, not when Home Assistant received it. For example, water used at 7 AM on Monday shows up in the Energy dashboard **at 7 AM on Monday**, not on Tuesday. It just doesn't show up right away: Sensus only publishes a day's data after that day ends (around midnight), so it can take up to about 24 hours before Monday's hours appear. Once they do, the daily and hourly charts match the Sensus portal.
+The integration imports Sensus hourly usage into Home Assistant's long-term statistics as **Sensus Analytics water usage**, **Sensus Analytics electric usage**, or **Sensus Analytics gas usage**. Each hour's usage is recorded on the **same day and at the same hour it was actually used**, not when Home Assistant received it. For example, water used at 7 AM on Monday shows up in the Energy dashboard **at 7 AM on Monday**, not on Tuesday. It just doesn't show up right away: Sensus only publishes a day's data after that day ends (around midnight), so it can take up to about 24 hours before Monday's hours appear. Once they do, the daily and hourly charts match the Sensus portal.
 
 To use it (or to switch over after updating from an older version):
 
-1. Go to **Settings** -> **Dashboards** -> **Energy** -> **Water consumption**.
-2. Add **Sensus Analytics water usage**.
-3. If **Sensus Analytics Last Hour Usage** is listed, remove it. Keeping both counts every gallon twice.
+1. Go to **Settings** -> **Dashboards** -> **Energy**.
+2. Add **Sensus Analytics water usage** under **Water consumption**, **Sensus Analytics electric usage** under **Electricity grid** consumption, and **Sensus Analytics gas usage** under **Gas consumption**.
+3. If a **Last Hour Usage** sensor is listed there, remove it. Keeping both counts every unit twice.
 
 Good to know:
 
 - **It backfills 30 days.** The first import also fills in the 30 days before yesterday, so the Energy dashboard has history right away. If Home Assistant is offline for a few days, the missing days are filled in when it comes back. To go further back, see [Importing older history](#importing-older-history).
 - **Data still arrives after midnight, but it lands on the correct day and hour.** Yesterday stays empty until Sensus publishes it (around midnight), then fills in with each hour in its right place. Late corrections replace the earlier numbers.
 - **The statistic uses your display unit.** Changing Unit Type starts a new statistic (backfilled the same way), so pick **Sensus Analytics water usage** again in the Energy settings afterwards.
-- **With more than one meter**, each statistic's name ends with its meter number.
+- **With more than one meter of the same utility**, each statistic's name ends with its meter number.
 - **The Last Hour sensors stay.** They still show the same clock hour from the previous day and remain useful for automations.
 
 ### Importing older history
@@ -147,12 +156,12 @@ Good to know:
 
 ## When Does Data Show Up?
 
-Water data from Sensus Analytics is not real time, so it is normal for the sensors to lag behind your actual usage.
+Data from Sensus Analytics is not real time, so it is normal for the sensors to lag behind your actual usage.
 
 - **Data arrives once a day.** Sensus Analytics usually holds the day's readings and releases the whole previous day at about local midnight. Small late corrections can trickle in over the next few hours (updates have been seen between about 1 AM and 8 AM).
 - **Sensors record data when it arrives.** Home Assistant can't backdate sensor history, so a day's water appears in the sensors at the start of the next day.
 - **The Energy dashboard shows water on the correct day and hour, once it arrives.** The [Sensus Analytics water usage](#energy-dashboard) statistic is backdated to when the water was used. Monday's 7 AM shower appears at 7 AM on Monday, not on Tuesday, but only after Sensus publishes Monday's data around midnight. Until then, Monday's hours stay empty, so expect a delay of up to about 24 hours.
-- **Daily Usage and Last Read describe the previous day.**
+- **Daily Usage describes the previous day; Billing Usage covers the current month so far.** Electric and gas meters may publish some of today's hours early, which Last Read and Billing Usage pick up.
 - **The Last Hour sensors show the same clock hour from the previous day.**
 - **Reloading won't make data arrive sooner.** The `sensus_analytics.reload_data` action only fetches what Sensus Analytics has already published.
 

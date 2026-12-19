@@ -35,29 +35,29 @@ The quickest way is the **Open your Home Assistant instance** button in the [REA
 1. Go to **Settings** -> **Devices & Services**.
 2. Click **+ Add Integration**.
 3. Search for **Sensus Analytics**.
-4. Enter your Sensus Analytics URL, credentials, account number, meter number, display unit, and pricing options.
+4. Enter your Sensus Analytics URL, credentials, account number, meter number, and utility (water, electric, or gas). Water meters then ask for a display unit and optional pricing.
+5. Repeat for each meter you want to track.
 
-The integration validates credentials during setup. If authentication fails, check the base URL, username, and password.
+The integration validates the credentials and checks that the account has that meter for the selected utility. If authentication fails, check the base URL, username, and password; if the meter isn't found, check the meter number and utility.
 
 ## Created Entities
 
-The integration creates one water meter device with sensors for:
+Each entry creates one meter device with sensors for:
 
-- Daily usage
+- Daily usage (the previous day)
 - Native usage unit
 - Meter address, ID, latitude, and longitude
 - Last read timestamp
-- Meter odometer
-- Billing usage, billing cost, and daily fee
-- Last-hour usage, rainfall, temperature, and timestamp from the previous day
+- Billing usage (the current month so far)
+- Billing cost and daily fee (water meters with a price only)
+- Last-hour usage and timestamp from the previous day, plus rainfall and temperature for water meters
 
 ## Options
 
 Use **Configure** on the integration entry to update:
 
-- Display unit (`CCF` or `gal`)
-- Tiered price settings
-- Service fee
+- Display unit (`CCF` or `gal`, water only)
+- Tiered price settings and service fee (water only, optional)
 - Polling interval
 
 Use **Reconfigure** to update the Sensus Analytics URL, credentials, account number, or meter number. Display unit and pricing are changed through **Configure**.
