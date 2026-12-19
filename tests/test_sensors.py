@@ -43,8 +43,8 @@ def test_daily_usage_converts_cubic_feet_to_gallons() -> None:
     assert _description("daily_usage").unit_fn(coordinator) == "gal"
 
 
-def test_billing_cost_prices_gallons_when_displaying_gallons() -> None:
-    """Billing cost prices usage in gallons when the display unit is gallons."""
+def test_monthly_cost_prices_gallons_when_displaying_gallons() -> None:
+    """Monthly cost prices usage in gallons when the display unit is gallons."""
     coordinator = _coordinator(
         {"billingUsage": 100, "usageUnit": "CF"},
         {
@@ -58,8 +58,8 @@ def test_billing_cost_prices_gallons_when_displaying_gallons() -> None:
     assert _description("billing_cost").value_fn(coordinator) == 22.48
 
 
-def test_billing_cost_prices_ccf_when_displaying_ccf() -> None:
-    """Billing cost prices usage in CCF when the display unit is CCF."""
+def test_monthly_cost_prices_ccf_when_displaying_ccf() -> None:
+    """Monthly cost prices usage in CCF when the display unit is CCF."""
     coordinator = _coordinator(
         {"billingUsage": 500, "usageUnit": "CF"},
         {
@@ -112,4 +112,5 @@ def test_icons_come_from_icons_json() -> None:
         assert description.translation_key == description.key
         assert description.icon is None
     assert set(icons) <= keys
-    assert icons["daily_usage"] == {"default": "mdi:water"}
+    usage_keys = {description.key for description in ENTITY_DESCRIPTIONS if description.usage}
+    assert not usage_keys & set(icons), "usage sensors take their icon from the utility's device class"

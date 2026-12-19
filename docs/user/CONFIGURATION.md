@@ -21,7 +21,7 @@ Water meters then get a second step:
 | Tier 2 Price | No       | Tier 2 price per display unit                                               |
 | Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit |
 | Tier 3 Price | No       | Tier 3 price per display unit                                               |
-| Service Fee  | No       | Fixed monthly service fee included in billing cost                          |
+| Service Fee  | No       | Fixed monthly service fee included in monthly cost                          |
 
 Electric meters always report kWh and gas meters CCF. They have no pricing options.
 
@@ -29,7 +29,7 @@ The base URL is normalized with a trailing slash. If no scheme is provided, `htt
 
 ## Pricing
 
-The billing cost and daily fee sensors are estimates based on the prices you enter. They only exist for water meters with a Tier 1 Price; clear it in the options to remove them.
+The monthly cost and daily fee sensors are estimates based on the prices you enter. They only exist for water meters with a Tier 1 Price; clear it in the options to remove them.
 
 - **Tier limits and prices use your display unit.** If Unit Type is `CCF`, enter your price per CCF and tier limits in CCF. If it is `gal`, use gallons. Easiest: pick the Unit Type your water bill uses, then copy its numbers as-is.
 - **Tier limits are optional.** They are blank by default; leave a limit blank (or 0) when you don't need it.

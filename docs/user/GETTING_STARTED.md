@@ -48,9 +48,9 @@ Each entry creates one meter device with sensors for:
 - Native usage unit
 - Meter address, ID, latitude, and longitude
 - Last read timestamp
-- Billing usage (the current month so far)
-- Billing cost and daily fee (water meters with a price only)
-- Last-hour usage and timestamp from the previous day, plus rainfall and temperature for water meters
+- Monthly usage (the current calendar month so far)
+- Monthly cost and daily fee (water meters with a price only)
+- Last-hour usage and timestamp from the previous day, temperature, and rainfall for water meters
 
 ## Options
 
