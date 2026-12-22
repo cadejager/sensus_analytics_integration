@@ -63,10 +63,10 @@ The monthly cost and daily fee sensors are estimates based on the prices you ent
 Meters with prices (water with a Tier 1 Price, electric with a Low Price) also get a cost statistic, **Sensus Analytics water cost** or **Sensus Analytics electric cost**, priced hour by hour on the same hours as the usage. Select it for the matching consumption in the Energy settings, under **Use an entity tracking the total costs**. Home Assistant's own static price and price entity options don't work with the Sensus usage statistic, because it isn't an entity.
 
 - **The first time you enter prices, the existing usage history is priced** with them, so cost history starts as far back as usage history.
-- **Changing prices later only affects hours imported from then on.** Hours that already have a cost keep it. The previous day is always re-imported, so it picks up new prices too.
+- **Changing prices later only affects hours imported from then on.** Hours that already have a cost keep it. Yesterday and today are always re-imported, so they pick up new prices too.
 - **The monthly service fee isn't in the hourly cost**; it is only in the Monthly Cost sensor.
 - **Water tiers count from the first of each month.**
-- **Electric Monthly Cost runs through yesterday**, because each hour is priced once its usage arrives.
+- **Electric Monthly Cost runs through the last imported hour**, because each hour is priced once its usage arrives.
 
 ## Options Flow
 
@@ -103,7 +103,7 @@ Reconfigure does not change the display unit or pricing. Use **Configure** (the 
 
 ## When Data Shows Up
 
-Sensus Analytics releases each day's readings at about local midnight, so a day's water appears in the sensors at the start of the next day. The **Sensus Analytics water usage** statistic used by the Energy dashboard is recorded on the correct day and at the correct hour the water was used once Sensus publishes it (up to about 24 hours later), and late corrections replace the earlier numbers. See [When Does Data Show Up?](../../README.md#when-does-data-show-up) in the README for details.
+Depending on the utility, Sensus Analytics publishes hours a few hours after they happen or the whole day at about local midnight. The usage statistics for the Energy dashboard run up to the latest hour with usage, on the hour it happened; later hours stay blank until there is usage again, because the portal shows unpublished hours as 0. See [When Does Data Show Up?](../../README.md#when-does-data-show-up) in the README for details.
 
 ## Actions
 

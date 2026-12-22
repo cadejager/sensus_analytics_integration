@@ -36,7 +36,10 @@ from custom_components.sensus_analytics.const import (
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.helpers import selector
 
-_NON_NEGATIVE_FLOAT = probatio.All(probatio.Coerce(float), probatio.Range(min=0))
+# Not a plain float: that form field silently drops a pasted value ending in 0, such as 0.1970
+_PRICING_NUMBER = selector.NumberSelector(
+    selector.NumberSelectorConfig(min=0, step="any", mode=selector.NumberSelectorMode.BOX),
+)
 
 
 def _text_selector(password: bool = False) -> selector.TextSelector:
@@ -118,12 +121,12 @@ def water_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
         probatio.Required(CONF_UNIT_TYPE, default=defaults.get(CONF_UNIT_TYPE, DEFAULT_UNIT_TYPE)): probatio.In(
             [UNIT_CCF, UNIT_GALLONS],
         ),
-        _number_key(CONF_TIER1_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
-        _number_key(CONF_TIER1_GALLONS, defaults, required=False): _NON_NEGATIVE_FLOAT,
-        _number_key(CONF_TIER2_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
-        _number_key(CONF_TIER2_GALLONS, defaults, required=False): _NON_NEGATIVE_FLOAT,
-        _number_key(CONF_TIER3_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
-        _number_key(CONF_SERVICE_FEE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+        _number_key(CONF_TIER1_PRICE, defaults, required=False): _PRICING_NUMBER,
+        _number_key(CONF_TIER1_GALLONS, defaults, required=False): _PRICING_NUMBER,
+        _number_key(CONF_TIER2_PRICE, defaults, required=False): _PRICING_NUMBER,
+        _number_key(CONF_TIER2_GALLONS, defaults, required=False): _PRICING_NUMBER,
+        _number_key(CONF_TIER3_PRICE, defaults, required=False): _PRICING_NUMBER,
+        _number_key(CONF_SERVICE_FEE, defaults, required=False): _PRICING_NUMBER,
     }
 
 
@@ -150,18 +153,18 @@ def electric_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
     up to, not including, its end hour; every hour outside the high and mid periods is low.
     """
     return {
-        _number_key(CONF_TOD_LOW_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
-        _number_key(CONF_TOD_HIGH_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+        _number_key(CONF_TOD_LOW_PRICE, defaults, required=False): _PRICING_NUMBER,
+        _number_key(CONF_TOD_HIGH_PRICE, defaults, required=False): _PRICING_NUMBER,
         _hour_key(CONF_TOD_HIGH_START, defaults): _HOUR_SELECTOR,
         _hour_key(CONF_TOD_HIGH_END, defaults): _HOUR_SELECTOR,
-        _number_key(CONF_TOD_MID_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+        _number_key(CONF_TOD_MID_PRICE, defaults, required=False): _PRICING_NUMBER,
         _hour_key(CONF_TOD_MID_START, defaults): _HOUR_SELECTOR,
         _hour_key(CONF_TOD_MID_END, defaults): _HOUR_SELECTOR,
         probatio.Optional(
             CONF_TOD_WEEKENDS_LOW,
             default=bool(defaults.get(CONF_TOD_WEEKENDS_LOW, False)),
         ): selector.BooleanSelector(),
-        _number_key(CONF_SERVICE_FEE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+        _number_key(CONF_SERVICE_FEE, defaults, required=False): _PRICING_NUMBER,
     }
 
 

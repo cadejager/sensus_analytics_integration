@@ -147,7 +147,7 @@ def _monthly_cost(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | 
     """Return the estimated cost for the current month so far.
 
     Electric is priced hour by hour, so it comes from the cost statistic and runs through the
-    last imported hour (yesterday); water is priced from this month's usage.
+    last imported hour; water is priced from this month's usage.
     """
     entry = coordinator.config_entry
     if entry_commodity(entry) == COMMODITY_ELECTRIC:

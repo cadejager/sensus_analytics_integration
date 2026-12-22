@@ -192,7 +192,7 @@ class SensusAnalyticsApiClient:
         # Refined to the hour below when the hourly series has usage in the last two days
         used_days = [entry["timestamp"] for entry in daily if (entry["usage"] or 0) > 0]
         data["lastRead"] = max(used_days) if used_days else None
-        # The previous full day: water is only published after the day ends, and the sensor
+        # The previous full day: today may be only partly published, and the sensor
         # has always described the previous day
         yesterday_entry = daily_by_date.get(today - timedelta(days=1))
         data["dailyUsage"] = yesterday_entry["usage"] if yesterday_entry else None
@@ -222,6 +222,7 @@ class SensusAnalyticsApiClient:
             LOGGER.warning("Failed to fetch Sensus hourly data: %s", exception)
         else:
             data["hourly_usage_data"] = [entry for entry in recent if entry["timestamp"] < today_start_ms]
+            data["today_usage_data"] = [entry for entry in recent if entry["timestamp"] >= today_start_ms]
             if recent:
                 data["usageUnit"] = recent[0]["usage_unit"]
             used = [entry["timestamp"] for entry in recent if (entry["usage"] or 0) > 0]

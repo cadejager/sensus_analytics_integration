@@ -160,7 +160,7 @@
       "message": "Failed to update data from Sensus Analytics: {error}"
     },
     "start_date_too_recent": {
-      "message": "The start date must be yesterday ({latest}) or earlier. Sensus Analytics only publishes a day after it ends."
+      "message": "The start date must be yesterday ({latest}) or earlier. Newer usage is imported automatically."
     },
     "start_date_too_old": {
       "message": "The start date can be at most {years} years ago ({earliest})."

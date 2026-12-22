@@ -193,6 +193,9 @@ async def test_async_get_data_builds_summary_from_usage_history() -> None:
             "temp_unit": "FAHRENHEIT",
         },
     ]
+    # Today's hours are kept apart, because the sensors describe the previous day
+    assert data["today_usage_data"]
+    assert all(entry["timestamp"] >= _day(0) for entry in data["today_usage_data"])
     # The latest hour with usage, ignoring the zero-filled future hours
     assert data["lastRead"] == _day(0) + 3_600_000
     assert session.posts[0]["url"] == f"{BASE_URL}/j_spring_security_check"

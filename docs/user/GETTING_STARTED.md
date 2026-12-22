@@ -65,7 +65,7 @@ Use **Reconfigure** to update the Sensus Analytics URL, credentials, account num
 
 ## When Data Shows Up
 
-Sensus Analytics releases each day's readings at about local midnight, so don't expect the sensors to update in real time. See [When Does Data Show Up?](../../README.md#when-does-data-show-up) for details.
+Sensus Analytics publishes readings a few hours to a day late, so don't expect them in real time. See [When Does Data Show Up?](../../README.md#when-does-data-show-up) for details.
 
 ## Troubleshooting
 
