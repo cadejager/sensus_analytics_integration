@@ -120,6 +120,7 @@ class FakeSensus:
         self.usage_fn: UsageFn = _default_usage
         self.unit = "CF"
         self.hourly: list[dict[str, Any]] | None = _day_entries(yesterday)
+        self.today: list[dict[str, Any]] | None = None
         self.fetched: list[date] = []
         self.authenticated: list[bool] = []
         self.fail_on: set[date] = set()
@@ -134,6 +135,8 @@ class FakeSensus:
         data: dict[str, Any] = {"dailyUsage": 100, "billingUsage": 500, "usageUnit": "CF"}
         if self.hourly is not None:
             data["hourly_usage_data"] = self.hourly
+        if self.today is not None:
+            data["today_usage_data"] = self.today
         return data
 
     async def get_hourly_data(self, *, target_date: datetime, authenticate: bool = True, **_: Any) -> list[dict]:
@@ -948,23 +951,22 @@ async def test_electric_cost_prices_each_hour_at_its_rate(hass: HomeAssistant, f
     assert float(daily.state) == pytest.approx(round(sum(row["state"] for row in cost[-24:]), 2))
 
 
-async def test_price_change_only_prices_new_hours(hass: HomeAssistant, fake_sensus: FakeSensus, freezer) -> None:
-    """Changing the prices keeps the cost of hours that were already priced."""
+async def test_price_change_only_prices_new_hours(hass: HomeAssistant, fake_sensus: FakeSensus) -> None:
+    """Changing the prices keeps the cost of hours before the days the regular import rewrites."""
     entry = await _electric_setup(hass, fake_sensus)
     before = await _rows(hass, ELECTRIC_COST_ID)
 
     hass.config_entries.async_update_entry(entry, options={CONF_TOD_LOW_PRICE: 0.2, CONF_TOD_HIGH_PRICE: 0.4})
-    freezer.move_to(datetime(2026, 9, 23, 10, 30, tzinfo=_local_tz()))
-    fake_sensus.set_yesterday(date(2026, 9, 22))
+    fake_sensus.today = _day_entries(date(2026, 9, 22), unit="kWh")[:9]
     await _refresh(hass, entry)
 
     after = await _rows(hass, ELECTRIC_COST_ID)
     usage = await _rows(hass, ELECTRIC_USAGE_ID)
-    # The previous day is rewritten by the regular import, so only days before it keep the old prices
     kept = len(before) - 24
-    assert [row["state"] for row in after[:kept]] == pytest.approx([row["state"] for row in before[:kept]])
-    new = [row["state"] * _tod_price(row["start"], high=0.4, low=0.2) for row in usage[-24:]]
-    assert [row["state"] for row in after[-24:]] == pytest.approx(new)
+    assert len(after) == len(before) + 9
+    assert after[:kept] == before[:kept]
+    new = [row["state"] * _tod_price(row["start"], high=0.4, low=0.2) for row in usage[kept:]]
+    assert [row["state"] for row in after[kept:]] == pytest.approx(new)
     _assert_chained(after)
 
 
@@ -988,3 +990,118 @@ async def test_no_cost_statistic_without_prices(hass: HomeAssistant, fake_sensus
     await _setup(hass)
 
     assert await _rows(hass, WATER_COST_ID) == []
+
+
+TODAY = date(2026, 9, 22)
+
+
+def _used_at(*used: tuple[date, int]) -> UsageFn:
+    """Return a usage function that is 100 CF (1 CCF) at the given hours and zero otherwise."""
+    return lambda day, hour: 100.0 if (day, hour) in used else 0.0
+
+
+async def test_today_is_imported_up_to_the_last_hour_with_usage(hass: HomeAssistant, fake_sensus: FakeSensus) -> None:
+    """Zeros after today's last usage stay blank until a later hour with usage confirms them."""
+    fake_sensus.today = _day_entries(TODAY, _used_at((TODAY, 3)))[:11]
+    entry = await _setup(hass)
+
+    rows = await _rows(hass)
+    assert rows[-1]["start"] == (_day_start(TODAY) + timedelta(hours=3)).timestamp()
+    assert [row["state"] for row in rows[-4:]] == [0.0, 0.0, 0.0, 1.0]
+    _assert_chained(rows)
+    before = len(rows)
+
+    fake_sensus.today = _day_entries(TODAY, _used_at((TODAY, 3), (TODAY, 8)))[:11]
+    fetched = len(fake_sensus.fetched)
+    await _refresh(hass, entry)
+
+    rows = await _rows(hass)
+    assert len(rows) == before + 5
+    assert [row["state"] for row in rows[-5:]] == [0.0, 0.0, 0.0, 0.0, 1.0]
+    _assert_chained(rows)
+    assert len(fake_sensus.fetched) == fetched
+
+
+async def test_days_without_usage_are_filled_after_the_next_use(
+    hass: HomeAssistant,
+    fake_sensus: FakeSensus,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A meter that is idle for days stays at its last use, then gets every zero hour in between."""
+    first_use = (date(2026, 9, 21), 5)
+    fake_sensus.usage_fn = _used_at(first_use)
+    fake_sensus.set_yesterday(date(2026, 9, 21))
+    entry = await _setup(hass)
+    last_use = (_day_start(date(2026, 9, 21)) + timedelta(hours=5)).timestamp()
+    assert (await _rows(hass))[-1]["start"] == last_use
+
+    freezer.move_to(datetime(2026, 9, 25, 10, 30, tzinfo=_local_tz()))
+    fake_sensus.fetched.clear()
+    fake_sensus.set_yesterday(date(2026, 9, 24))
+    today = date(2026, 9, 25)
+    fake_sensus.today = _day_entries(today, fake_sensus.usage_fn)[:11]
+    await _refresh(hass, entry)
+    assert fake_sensus.fetched == []
+    assert (await _rows(hass))[-1]["start"] == last_use
+
+    fake_sensus.usage_fn = _used_at(first_use, (today, 7))
+    fake_sensus.today = _day_entries(today, fake_sensus.usage_fn)[:11]
+    await _refresh(hass, entry)
+
+    rows = await _rows(hass)
+    assert fake_sensus.fetched == [date(2026, 9, 21), date(2026, 9, 22), date(2026, 9, 23)]
+    assert rows[-1]["start"] == (_day_start(today) + timedelta(hours=7)).timestamp()
+    starts = [row["start"] for row in rows]
+    assert starts == [starts[0] + 3600 * index for index in range(len(starts))]
+    assert rows[-1]["sum"] == pytest.approx(2.0)
+    _assert_chained(rows)
+
+
+async def test_new_day_completes_the_partly_imported_day(
+    hass: HomeAssistant,
+    fake_sensus: FakeSensus,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """After midnight, hours published late are added to the day that was partly imported."""
+    fake_sensus.today = _day_entries(TODAY)[:9]
+    entry = await _setup(hass)
+
+    freezer.move_to(datetime(2026, 9, 23, 0, 30, tzinfo=_local_tz()))
+    fake_sensus.set_yesterday(TODAY)
+    fake_sensus.today = _day_entries(date(2026, 9, 23), _used_at())[:1]
+    await _refresh(hass, entry)
+
+    rows = await _rows(hass)
+    assert len(rows) == (BACKFILL_DAYS + 2) * 24
+    assert [row["state"] for row in rows[-24:]] == pytest.approx(_expected_ccf(TODAY))
+    _assert_chained(rows)
+
+
+async def test_prices_apply_while_the_meter_is_idle(
+    hass: HomeAssistant,
+    fake_sensus: FakeSensus,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Setting a price creates the cost history even when there has been no usage for days."""
+    entry = await _setup(hass)
+    freezer.move_to(datetime(2026, 9, 25, 10, 30, tzinfo=_local_tz()))
+    fake_sensus.usage_fn = _used_at()
+    fake_sensus.set_yesterday(date(2026, 9, 24))
+    hass.config_entries.async_update_entry(entry, options={CONF_TIER1_PRICE: 4.0})
+    await _refresh(hass, entry)
+
+    usage = await _rows(hass)
+    cost = await _rows(hass, WATER_COST_ID)
+    assert cost
+    assert [row["state"] for row in cost] == pytest.approx([row["state"] * 4.0 for row in usage])
+
+
+async def test_hours_of_today_are_priced(hass: HomeAssistant, fake_sensus: FakeSensus) -> None:
+    """Cost follows the usage into today."""
+    fake_sensus.today = _day_entries(TODAY, unit="kWh")[:9]
+    await _electric_setup(hass, fake_sensus)
+
+    usage = await _rows(hass, ELECTRIC_USAGE_ID)
+    cost = await _rows(hass, ELECTRIC_COST_ID)
+    assert cost[-1]["start"] == (_day_start(TODAY) + timedelta(hours=8)).timestamp()
+    assert [row["state"] for row in cost] == pytest.approx([r["state"] * _tod_price(r["start"]) for r in usage])

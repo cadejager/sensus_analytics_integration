@@ -2,10 +2,12 @@
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.sensus_analytics.config_flow_handler.schemas import get_electric_schema, get_water_schema
 from custom_components.sensus_analytics.const import (
     COMMODITY_ELECTRIC,
     COMMODITY_GAS,
@@ -31,6 +33,7 @@ from custom_components.sensus_analytics.utils.pricing import (
     pricing_for,
     validate_tod_input,
 )
+from homeassistant.helpers.selector import NumberSelector
 
 TZ = ZoneInfo("America/Denver")
 # 2026-12-14 is a Monday, 2026-12-19 a Saturday
@@ -182,3 +185,16 @@ def test_water_hourly_costs_count_tiers_per_month() -> None:
 def test_validate_tod_input(user_input: dict, errors: dict) -> None:
     """Periods need two different hours, and any other price needs the low price."""
     assert validate_tod_input(user_input) == errors
+
+
+@pytest.mark.parametrize(
+    ("schema", "key"),
+    [(get_electric_schema(), CONF_TOD_HIGH_PRICE), (get_water_schema(), CONF_TIER1_PRICE)],
+)
+def test_price_fields_accept_any_precision(schema: Any, key: str) -> None:
+    """Prices use a number selector without a step, so fractions of a cent are kept."""
+    field = next(value for marker, value in schema.schema.items() if marker == key)
+
+    assert isinstance(field, NumberSelector)
+    assert field.config["step"] == "any"
+    assert field(0.19725) == 0.19725
