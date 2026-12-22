@@ -7,8 +7,9 @@ from typing import Any
 
 import probatio
 
-from custom_components.sensus_analytics.config_flow_handler.schemas.config import water_fields
+from custom_components.sensus_analytics.config_flow_handler.schemas.config import electric_fields, water_fields
 from custom_components.sensus_analytics.const import (
+    COMMODITY_ELECTRIC,
     COMMODITY_WATER,
     CONF_UPDATE_INTERVAL_MINUTES,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
@@ -17,9 +18,13 @@ from homeassistant.helpers import config_validation as cv
 
 
 def get_options_schema(defaults: Mapping[str, Any] | None = None, commodity: str = COMMODITY_WATER) -> probatio.Schema:
-    """Get schema for options flow; only water meters have a display unit and pricing."""
+    """Get schema for options flow: water has a display unit and tiered prices, electric time-of-day prices."""
     defaults = defaults or {}
-    fields = water_fields(defaults) if commodity == COMMODITY_WATER else {}
+    fields: dict[probatio.Marker, Any] = {}
+    if commodity == COMMODITY_WATER:
+        fields = water_fields(defaults)
+    elif commodity == COMMODITY_ELECTRIC:
+        fields = electric_fields(defaults)
     return probatio.Schema(
         {
             **fields,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from custom_components.sensus_analytics.config_flow_handler.schemas import (
+    get_electric_schema,
     get_reauth_schema,
     get_reconfigure_schema,
     get_user_schema,
@@ -12,6 +13,7 @@ from custom_components.sensus_analytics.config_flow_handler.schemas import (
 )
 from custom_components.sensus_analytics.config_flow_handler.validators import validate_credentials
 from custom_components.sensus_analytics.const import (
+    COMMODITY_ELECTRIC,
     COMMODITY_WATER,
     CONF_ACCOUNT_NUMBER,
     CONF_COMMODITY,
@@ -20,6 +22,7 @@ from custom_components.sensus_analytics.const import (
     DOMAIN,
     LOGGER,
 )
+from custom_components.sensus_analytics.utils.pricing import validate_tod_input
 from homeassistant import config_entries
 from homeassistant.const import CONF_USERNAME
 from homeassistant.loader import async_get_loaded_integration
@@ -82,6 +85,9 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
                 if user_input[CONF_COMMODITY] == COMMODITY_WATER:
                     self._connection = user_input
                     return await self.async_step_water()
+                if user_input[CONF_COMMODITY] == COMMODITY_ELECTRIC:
+                    self._connection = user_input
+                    return await self.async_step_electric()
                 return self.async_create_entry(
                     title=entry_title(user_input[CONF_COMMODITY]),
                     data=user_input,
@@ -113,6 +119,26 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
         return self.async_show_form(
             step_id="water",
             data_schema=get_water_schema(),
+        )
+
+    async def async_step_electric(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """Handle the optional electric time-of-day pricing."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = validate_tod_input(user_input)
+            if not errors:
+                return self.async_create_entry(
+                    title=entry_title(COMMODITY_ELECTRIC),
+                    data={**self._connection, **user_input},
+                )
+
+        return self.async_show_form(
+            step_id="electric",
+            data_schema=get_electric_schema(user_input),
+            errors=errors,
         )
 
     async def async_step_reconfigure(

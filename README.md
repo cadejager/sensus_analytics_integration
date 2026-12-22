@@ -15,7 +15,8 @@ A custom Home Assistant integration that monitors water, electric, and gas usage
 - Native and configurable usage units (water: CCF or gallons; electric: kWh; gas: CCF)
 - Meter address, ID, latitude, and longitude
 - Last read timestamp (the latest hour, or day, with recorded usage)
-- Optional estimated monthly water cost and daily usage fee from tiered pricing
+- Optional estimated monthly cost and daily fee: tiered pricing for water, time-of-day pricing for electric
+- Hour-by-hour cost in the Energy dashboard for meters with prices
 - Last-hour usage and timestamp from the previous day, plus rainfall and temperature for water meters
 - Hourly usage in the Energy dashboard, recorded on the correct day and at the correct hour
 - UI setup, reconfiguration, reauthentication, and options flow
@@ -77,7 +78,7 @@ For a water meter, a second step asks for:
 | Tier 3 Price | No       | Tier 3 price per display unit                                                          |
 | Service Fee  | No       | Fixed monthly service fee for billing estimates                                        |
 
-Electric and gas meters have no pricing: variable and time-of-day rates can't be estimated from a flat price.
+Electric meters get an optional time-of-day pricing step. Gas meters have no pricing, since gas prices usually vary.
 To track several meters, add the integration once for each.
 
 > [!IMPORTANT]
@@ -85,7 +86,7 @@ To track several meters, add the integration once for each.
 
 ### Pricing
 
-The monthly cost and daily fee sensors are estimates based on the prices you enter. They are optional and only exist for water meters with a Tier 1 Price; clear the price in the options to remove them.
+The monthly cost and daily fee sensors are estimates based on the prices you enter. They are optional and only exist for water meters with a Tier 1 Price and electric meters with a Low Price; clear the price in the options to remove them. Electric prices can have up to three periods (high, mid and low) and bill weekends at the low price. See the [configuration reference](docs/user/CONFIGURATION.md#electric-time-of-day-pricing) for details.
 
 - **Tier limits and prices use your display unit.** If Unit Type is `CCF`, enter your price per CCF and tier limits in CCF. If it is `gal`, use gallons. Easiest: pick the Unit Type your water bill uses, then copy its numbers as-is.
 - **Tier limits are optional.** They are blank by default; leave a limit blank (or 0) when you don't need it.
@@ -105,7 +106,7 @@ Use **Reconfigure** to update the URL, credentials, account number, or meter num
 
 ## Sensor Entities
 
-Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters use `sensor.sensus_analytics_electric_` and `sensor.sensus_analytics_gas_`. Monthly cost and daily fee need a water price; rainfall is water-only. Entries created before these sensors were renamed keep their `billing_usage` and `billing_cost` entity IDs.
+Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters use `sensor.sensus_analytics_electric_` and `sensor.sensus_analytics_gas_`. Monthly cost and daily fee need prices (water or electric); rainfall is water-only. Entries created before these sensors were renamed keep their `billing_usage` and `billing_cost` entity IDs.
 
 - `sensor.sensus_analytics_daily_usage`
 - `sensor.sensus_analytics_native_usage_unit`
@@ -131,6 +132,7 @@ To use it (or to switch over after updating from an older version):
 1. Go to **Settings** -> **Dashboards** -> **Energy**.
 2. Add **Sensus Analytics water usage** under **Water consumption**, **Sensus Analytics electric usage** under **Electricity grid** consumption, and **Sensus Analytics gas usage** under **Gas consumption**.
 3. If a **Last Hour Usage** sensor is listed there, remove it. Keeping both counts every unit twice.
+4. For meters with prices, choose **Use an entity tracking the total costs** and select **Sensus Analytics water cost** or **Sensus Analytics electric cost**. Home Assistant's static price option doesn't apply to these statistics. See [Cost in the Energy dashboard](docs/user/CONFIGURATION.md#cost-in-the-energy-dashboard).
 
 Good to know:
 

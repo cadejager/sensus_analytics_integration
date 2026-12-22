@@ -20,6 +20,14 @@ from custom_components.sensus_analytics.const import (
     CONF_TIER2_GALLONS,
     CONF_TIER2_PRICE,
     CONF_TIER3_PRICE,
+    CONF_TOD_HIGH_END,
+    CONF_TOD_HIGH_PRICE,
+    CONF_TOD_HIGH_START,
+    CONF_TOD_LOW_PRICE,
+    CONF_TOD_MID_END,
+    CONF_TOD_MID_PRICE,
+    CONF_TOD_MID_START,
+    CONF_TOD_WEEKENDS_LOW,
     CONF_UNIT_TYPE,
     DEFAULT_UNIT_TYPE,
     UNIT_CCF,
@@ -119,6 +127,49 @@ def water_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
     }
 
 
+def _hour_key(key: str, defaults: Mapping[str, Any]) -> probatio.Marker:
+    """Return an optional, clearable marker for an hour-of-day field."""
+    value = defaults.get(key)
+    if value is None:
+        return probatio.Optional(key)
+    return probatio.Optional(key, description={"suggested_value": str(value)})
+
+
+_HOUR_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[selector.SelectOptionDict(value=str(hour), label=f"{hour:02d}:00") for hour in range(24)],
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    ),
+)
+
+
+def electric_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
+    """Return the optional time-of-day electric pricing fields.
+
+    Leaving the low price empty turns electric cost off. Each period runs from its start hour
+    up to, not including, its end hour; every hour outside the high and mid periods is low.
+    """
+    return {
+        _number_key(CONF_TOD_LOW_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+        _number_key(CONF_TOD_HIGH_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+        _hour_key(CONF_TOD_HIGH_START, defaults): _HOUR_SELECTOR,
+        _hour_key(CONF_TOD_HIGH_END, defaults): _HOUR_SELECTOR,
+        _number_key(CONF_TOD_MID_PRICE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+        _hour_key(CONF_TOD_MID_START, defaults): _HOUR_SELECTOR,
+        _hour_key(CONF_TOD_MID_END, defaults): _HOUR_SELECTOR,
+        probatio.Optional(
+            CONF_TOD_WEEKENDS_LOW,
+            default=bool(defaults.get(CONF_TOD_WEEKENDS_LOW, False)),
+        ): selector.BooleanSelector(),
+        _number_key(CONF_SERVICE_FEE, defaults, required=False): _NON_NEGATIVE_FLOAT,
+    }
+
+
+def get_electric_schema(defaults: Mapping[str, Any] | None = None) -> probatio.Schema:
+    """Get schema for the electric pricing setup step."""
+    return probatio.Schema(electric_fields(defaults or {}))
+
+
 def get_water_schema(defaults: Mapping[str, Any] | None = None) -> probatio.Schema:
     """Get schema for the water unit and pricing setup step."""
     return probatio.Schema(water_fields(defaults or {}))
@@ -147,6 +198,8 @@ def get_reauth_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
 
 
 __all__ = [
+    "electric_fields",
+    "get_electric_schema",
     "get_reauth_schema",
     "get_reconfigure_schema",
     "get_user_schema",

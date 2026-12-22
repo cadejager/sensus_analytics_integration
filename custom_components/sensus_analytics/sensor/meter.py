@@ -7,19 +7,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
-from custom_components.sensus_analytics.const import (
-    COMMODITY_WATER,
-    CONF_SERVICE_FEE,
-    CONF_TIER1_GALLONS,
-    CONF_TIER1_PRICE,
-    CONF_TIER2_GALLONS,
-    CONF_TIER2_PRICE,
-    CONF_TIER3_PRICE,
-    UNIT_GALLONS,
-    UNIT_KWH,
-)
+from custom_components.sensus_analytics.const import COMMODITY_ELECTRIC, COMMODITY_WATER, UNIT_GALLONS, UNIT_KWH
 from custom_components.sensus_analytics.coordinator import SensusAnalyticsDataUpdateCoordinator
-from custom_components.sensus_analytics.data import SensusAnalyticsConfigEntry, get_config_value
+from custom_components.sensus_analytics.data import SensusAnalyticsConfigEntry
 from custom_components.sensus_analytics.entity import SensusAnalyticsEntity
 from custom_components.sensus_analytics.utils.commodity import (
     DEVICE_CLASSES,
@@ -27,6 +17,7 @@ from custom_components.sensus_analytics.utils.commodity import (
     display_unit,
     entry_commodity,
 )
+from custom_components.sensus_analytics.utils.pricing import ElectricPricing, WaterPricing, pricing_for
 from custom_components.sensus_analytics.utils.units import (
     as_float as _as_float,
     convert_usage,
@@ -54,7 +45,7 @@ class SensusAnalyticsSensorEntityDescription(SensorEntityDescription):
     usage: bool = False
     # Only created for these commodities; None means every commodity
     commodities: frozenset[str] | None = None
-    # Only created when a water price is configured
+    # Only created when the meter has prices (water tiers or electric time-of-day)
     cost: bool = False
     # The value depends on the current clock hour, so re-evaluate it at the top of every hour
     # instead of waiting for the next poll
@@ -134,17 +125,6 @@ def _monthly_usage(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float |
     return _convert_usage(coordinator, _data(coordinator).get("billingUsage"))
 
 
-def _option_float(
-    coordinator: SensusAnalyticsDataUpdateCoordinator,
-    key: str,
-    default: float = 0,
-) -> float:
-    """Return a float option/config value."""
-    value = get_config_value(coordinator.config_entry, key, default)
-    converted = _as_float(value)
-    return default if converted is None else converted
-
-
 def _calculate_tiered_cost(
     coordinator: SensusAnalyticsDataUpdateCoordinator,
     usage: float | None,
@@ -156,42 +136,51 @@ def _calculate_tiered_cost(
     Tier sizes and prices are in the configured display unit (gallons or CCF),
     matching how users read them off their water bill.
     """
-    if usage is None:
+    pricing = WaterPricing.from_entry(coordinator.config_entry)
+    if usage is None or pricing is None:
         return None
-
-    tier1_limit = _option_float(coordinator, CONF_TIER1_GALLONS)
-    tier1_price = _option_float(coordinator, CONF_TIER1_PRICE)
-    tier2_limit = _option_float(coordinator, CONF_TIER2_GALLONS)
-    tier2_price = _option_float(coordinator, CONF_TIER2_PRICE)
-    tier3_price = _option_float(coordinator, CONF_TIER3_PRICE)
-    service_fee = _option_float(coordinator, CONF_SERVICE_FEE)
-
-    cost = service_fee if include_service_fee else 0
-    if tier1_limit == 0:
-        cost += usage * tier1_price
-    elif tier2_limit == 0:
-        cost += min(usage, tier1_limit) * tier1_price
-        if usage > tier1_limit:
-            cost += (usage - tier1_limit) * tier2_price
-    else:
-        cost += min(usage, tier1_limit) * tier1_price
-        if usage > tier1_limit:
-            tier2_usage = min(usage - tier1_limit, tier2_limit)
-            cost += tier2_usage * tier2_price
-        if usage > tier1_limit + tier2_limit:
-            cost += (usage - tier1_limit - tier2_limit) * tier3_price
-
+    cost = pricing.usage_cost(usage) + (pricing.monthly_fee if include_service_fee else 0)
     return round(cost, 2)
 
 
 def _monthly_cost(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
-    """Return the estimated cost for the current month so far."""
+    """Return the estimated cost for the current month so far.
+
+    Electric is priced hour by hour, so it comes from the cost statistic and runs through the
+    last imported hour (yesterday); water is priced from this month's usage.
+    """
+    entry = coordinator.config_entry
+    if entry_commodity(entry) == COMMODITY_ELECTRIC:
+        pricing = ElectricPricing.from_entry(entry)
+        month_cost = entry.runtime_data.statistics.cost.month_cost
+        if pricing is None or month_cost is None:
+            return None
+        return round(month_cost + pricing.monthly_fee, 2)
     return _calculate_tiered_cost(coordinator, _monthly_usage(coordinator), include_service_fee=True)
 
 
 def _daily_fee(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
-    """Return daily fee."""
+    """Return the previous day's usage cost, without the monthly fee."""
+    if entry_commodity(coordinator.config_entry) == COMMODITY_ELECTRIC:
+        return _electric_daily_cost(coordinator)
     return _calculate_tiered_cost(coordinator, _daily_usage(coordinator), include_service_fee=False)
+
+
+def _electric_daily_cost(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
+    """Price the previous day's hours at their time-of-day rates."""
+    pricing = ElectricPricing.from_entry(coordinator.config_entry)
+    entries = _data(coordinator).get("hourly_usage_data") or []
+    if pricing is None or not entries:
+        return None
+    local_tz = _local_tz(coordinator)
+    cost = 0.0
+    for entry in entries:
+        timestamp_ms = _as_float(entry.get("timestamp"))
+        usage = _as_float(_convert_usage(coordinator, entry.get("usage"), entry.get("usage_unit")))
+        if timestamp_ms is None or usage is None:
+            continue
+        cost += usage * pricing.price_at(datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC).astimezone(local_tz))
+    return round(cost, 2)
 
 
 def _local_tz(coordinator: SensusAnalyticsDataUpdateCoordinator) -> tzinfo:
@@ -386,9 +375,9 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
 
 
 def entity_descriptions_for(entry: SensusAnalyticsConfigEntry) -> list[SensusAnalyticsSensorEntityDescription]:
-    """Return the sensors an entry gets: per its commodity, and cost only when a price is set."""
+    """Return the sensors an entry gets: per its commodity, and cost only when prices are set."""
     commodity = entry_commodity(entry)
-    has_price = commodity == COMMODITY_WATER and _as_float(get_config_value(entry, CONF_TIER1_PRICE)) is not None
+    has_price = pricing_for(entry) is not None
     return [
         description
         for description in ENTITY_DESCRIPTIONS

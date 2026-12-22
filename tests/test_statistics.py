@@ -16,9 +16,19 @@ from pytest_homeassistant_custom_component.components.recorder.common import asy
 from custom_components.sensus_analytics import statistics as sensus_statistics
 from custom_components.sensus_analytics.api import SensusAnalyticsApiClient, SensusAnalyticsApiClientCommunicationError
 from custom_components.sensus_analytics.const import (
+    COMMODITY_ELECTRIC,
     CONF_ACCOUNT_NUMBER,
     CONF_BASE_URL,
+    CONF_COMMODITY,
     CONF_METER_NUMBER,
+    CONF_SERVICE_FEE,
+    CONF_TIER1_GALLONS,
+    CONF_TIER1_PRICE,
+    CONF_TIER2_PRICE,
+    CONF_TOD_HIGH_END,
+    CONF_TOD_HIGH_PRICE,
+    CONF_TOD_HIGH_START,
+    CONF_TOD_LOW_PRICE,
     CONF_UNIT_TYPE,
     DOMAIN,
     SERVICE_IMPORT_HISTORY,
@@ -108,6 +118,7 @@ class FakeSensus:
         """Serve yesterday's data through the coordinator and past days through the hourly fetch."""
         self.yesterday = yesterday
         self.usage_fn: UsageFn = _default_usage
+        self.unit = "CF"
         self.hourly: list[dict[str, Any]] | None = _day_entries(yesterday)
         self.fetched: list[date] = []
         self.authenticated: list[bool] = []
@@ -116,7 +127,7 @@ class FakeSensus:
     def set_yesterday(self, yesterday: date) -> None:
         """Move to a new day."""
         self.yesterday = yesterday
-        self.hourly = _day_entries(yesterday, self.usage_fn)
+        self.hourly = _day_entries(yesterday, self.usage_fn, self.unit)
 
     async def get_data(self, **_: Any) -> dict[str, Any]:
         """Return what async_get_data returns."""
@@ -132,7 +143,7 @@ class FakeSensus:
         self.authenticated.append(authenticate)
         if day in self.fail_on:
             raise SensusAnalyticsApiClientCommunicationError("boom")
-        return _day_entries(day, self.usage_fn)
+        return _day_entries(day, self.usage_fn, self.unit)
 
 
 @pytest.fixture
@@ -150,7 +161,7 @@ async def fake_sensus(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Ge
 
 async def _setup(hass: HomeAssistant, data: dict[str, Any] | None = None) -> MockConfigEntry:
     """Set up a config entry and wait for the first statistics import."""
-    entry = MockConfigEntry(domain=DOMAIN, data=data or ENTRY_DATA, unique_id="123_456")
+    entry = MockConfigEntry(domain=DOMAIN, data=data or ENTRY_DATA, unique_id="123_456", minor_version=2)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await _wait(hass)
@@ -883,3 +894,97 @@ async def test_newer_hours_are_rechained_when_yesterday_is_not_fetched(
     assert rows[0]["start"] == _day_start(date(2026, 8, 1)).timestamp()
     assert [row["state"] for row in rows[-24:]] == [row["state"] for row in before[-24:]]
     _assert_chained(rows)
+
+
+ELECTRIC_DATA = {
+    **ENTRY_DATA,
+    CONF_COMMODITY: COMMODITY_ELECTRIC,
+    CONF_TOD_LOW_PRICE: 0.11,
+    CONF_TOD_HIGH_PRICE: 0.197,
+    CONF_TOD_HIGH_START: "17",
+    CONF_TOD_HIGH_END: "23",
+    CONF_SERVICE_FEE: 10.0,
+}
+ELECTRIC_USAGE_ID = "sensus_analytics:123_456_electric_kwh"
+ELECTRIC_COST_ID = "sensus_analytics:123_456_electric_cost"
+WATER_COST_ID = "sensus_analytics:123_456_water_cost"
+
+
+def _tod_price(start_ts: float, high: float = 0.197, low: float = 0.11) -> float:
+    """Return the test rate for the hour starting at a UTC timestamp: high 17:00-23:00 local."""
+    hour = dt_util.utc_from_timestamp(start_ts).astimezone(_local_tz()).hour
+    return high if 17 <= hour < 23 else low
+
+
+async def _electric_setup(hass: HomeAssistant, fake: FakeSensus, data: dict[str, Any] | None = None) -> MockConfigEntry:
+    """Set up an electric meter reporting kWh."""
+    fake.unit = "kWh"
+    fake.hourly = _day_entries(fake.yesterday, fake.usage_fn, "kWh")
+    return await _setup(hass, data or ELECTRIC_DATA)
+
+
+async def test_electric_cost_prices_each_hour_at_its_rate(hass: HomeAssistant, fake_sensus: FakeSensus) -> None:
+    """The first import prices every imported hour at its time-of-day rate, on the usage hours."""
+    await _electric_setup(hass, fake_sensus)
+
+    usage = await _rows(hass, ELECTRIC_USAGE_ID)
+    cost = await _rows(hass, ELECTRIC_COST_ID)
+    assert [row["start"] for row in cost] == [row["start"] for row in usage]
+    expected = [row["state"] * _tod_price(row["start"]) for row in usage]
+    assert [row["state"] for row in cost] == pytest.approx(expected)
+    _assert_chained(cost)
+    # 17:00 local is billed high, 16:00 low
+    yesterday_rows = {dt_util.utc_from_timestamp(row["start"]).astimezone(_local_tz()).hour: row for row in usage[-24:]}
+    assert yesterday_rows[17]["state"] * 0.197 == pytest.approx(cost[-24 + 17]["state"])
+    assert yesterday_rows[16]["state"] * 0.11 == pytest.approx(cost[-24 + 16]["state"])
+
+    month_start = _day_start(date(2026, 9, 1)).timestamp()
+    september = sum(row["state"] for row in cost if row["start"] >= month_start)
+    state = hass.states.get("sensor.sensus_analytics_electric_monthly_cost")
+    assert state is not None
+    assert float(state.state) == pytest.approx(round(round(september, 2) + 10.0, 2))
+    daily = hass.states.get("sensor.sensus_analytics_electric_daily_fee")
+    assert daily is not None
+    assert float(daily.state) == pytest.approx(round(sum(row["state"] for row in cost[-24:]), 2))
+
+
+async def test_price_change_only_prices_new_hours(hass: HomeAssistant, fake_sensus: FakeSensus, freezer) -> None:
+    """Changing the prices keeps the cost of hours that were already priced."""
+    entry = await _electric_setup(hass, fake_sensus)
+    before = await _rows(hass, ELECTRIC_COST_ID)
+
+    hass.config_entries.async_update_entry(entry, options={CONF_TOD_LOW_PRICE: 0.2, CONF_TOD_HIGH_PRICE: 0.4})
+    freezer.move_to(datetime(2026, 9, 23, 10, 30, tzinfo=_local_tz()))
+    fake_sensus.set_yesterday(date(2026, 9, 22))
+    await _refresh(hass, entry)
+
+    after = await _rows(hass, ELECTRIC_COST_ID)
+    usage = await _rows(hass, ELECTRIC_USAGE_ID)
+    # The previous day is rewritten by the regular import, so only days before it keep the old prices
+    kept = len(before) - 24
+    assert [row["state"] for row in after[:kept]] == pytest.approx([row["state"] for row in before[:kept]])
+    new = [row["state"] * _tod_price(row["start"], high=0.4, low=0.2) for row in usage[-24:]]
+    assert [row["state"] for row in after[-24:]] == pytest.approx(new)
+    _assert_chained(after)
+
+
+async def test_water_cost_follows_monthly_tiers(hass: HomeAssistant, fake_sensus: FakeSensus) -> None:
+    """Water hours are priced at the tier their month-to-date usage falls in."""
+    await _setup(hass, {**ENTRY_DATA, CONF_TIER1_PRICE: 4.0, CONF_TIER1_GALLONS: 50, CONF_TIER2_PRICE: 6.0})
+
+    usage = await _rows(hass)
+    cost = await _rows(hass, WATER_COST_ID)
+    assert len(cost) == len(usage)
+    _assert_chained(cost)
+    month_start = _day_start(date(2026, 9, 1)).timestamp()
+    september_usage = sum(row["state"] for row in usage if row["start"] >= month_start)
+    september_cost = sum(row["state"] for row in cost if row["start"] >= month_start)
+    expected = min(september_usage, 50) * 4.0 + max(september_usage - 50, 0) * 6.0
+    assert september_cost == pytest.approx(expected)
+
+
+async def test_no_cost_statistic_without_prices(hass: HomeAssistant, fake_sensus: FakeSensus) -> None:
+    """Meters without prices get no cost statistic."""
+    await _setup(hass)
+
+    assert await _rows(hass, WATER_COST_ID) == []

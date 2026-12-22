@@ -1,0 +1,220 @@
+"""Import the cost of Sensus hourly usage as a long-term statistic for the Energy dashboard.
+
+Home Assistant's own price options only work for usage that comes from an entity, and the
+usage statistic is external, so the integration prices each hour itself and writes the result
+as ``sensus_analytics:<account>_<meter>_<commodity>_cost``, on the same hours as the usage.
+
+- The first time prices are set, every hour of usage already imported is priced.
+- After that, only hours without a cost yet, and hours whose usage the regular import has just
+  rewritten, are priced. Changing the prices never rewrites hours that already have a cost.
+- The monthly fee is not part of the hourly cost; the Monthly Cost sensor adds it.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING
+
+from homeassistant.components.recorder.models import StatisticData, StatisticMeanType, StatisticMetaData
+from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
+    get_last_statistics,
+    statistics_during_period,
+)
+from homeassistant.helpers.recorder import get_instance
+from homeassistant.util import dt as dt_util, slugify
+
+from .const import DOMAIN, LOGGER
+from .utils.pricing import hourly_costs, pricing_for
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from homeassistant.core import HomeAssistant
+
+    from .data import SensusAnalyticsConfigEntry
+
+COST_NAME = "Sensus Analytics {commodity} cost"
+COST_PRECISION = 6
+EPOCH = datetime.fromtimestamp(0, tz=UTC)
+
+type HourlyValues = dict[datetime, float]
+
+
+def build_cost_statistic_id(account_number: str, meter_number: str, commodity: str) -> str:
+    """Return the external statistic id for a meter's cost."""
+    account = slugify(str(account_number)) or "account"
+    meter = slugify(str(meter_number)) or "meter"
+    return f"{DOMAIN}:{account}_{meter}_{commodity}_cost"
+
+
+def build_cost_metadata(statistic_id: str, currency: str, name: str) -> StatisticMetaData:
+    """Return the metadata for the cost statistic."""
+    return StatisticMetaData(
+        mean_type=StatisticMeanType.NONE,
+        has_sum=True,
+        name=name,
+        source=DOMAIN,
+        statistic_id=statistic_id,
+        unit_class=None,
+        unit_of_measurement=currency,
+    )
+
+
+def month_start(moment: datetime, local_tz: tzinfo) -> datetime:
+    """Return the start of the local month containing a moment, in UTC."""
+    local = moment.astimezone(local_tz)
+    return dt_util.as_utc(local.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+
+
+class SensusAnalyticsCostStatistics:
+    """Price imported hourly usage and keep the cost statistic and this month's total current."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: SensusAnalyticsConfigEntry,
+        *,
+        statistic_id: str,
+        usage_statistic_id: str,
+        name_fn: Callable[[], str],
+    ) -> None:
+        """Initialize the cost statistic for one meter."""
+        self._hass = hass
+        self._entry = entry
+        self.statistic_id = statistic_id
+        self._usage_statistic_id = usage_statistic_id
+        self._name_fn = name_fn
+        # Cost of this month's imported hours, without the monthly fee; None until first computed
+        self.month_cost: float | None = None
+
+    @property
+    def enabled(self) -> bool:
+        """Return whether the meter has prices to compute a cost from."""
+        return pricing_for(self._entry) is not None
+
+    async def async_update(self, written: HourlyValues, *, reprice_written: bool) -> None:
+        """Price the hours the usage import just wrote, plus any hours still without a cost.
+
+        reprice_written is True for the regular import, whose rewritten hours may carry
+        corrected usage, and False for a history import, which must not reprice hours that
+        were billed before.
+        """
+        pricing = pricing_for(self._entry)
+        if pricing is None:
+            return
+        # Let the usage the import just queued land first, so the reads below see it
+        await get_instance(self._hass).async_block_till_done()
+        local_tz = dt_util.get_time_zone(self._hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
+        now_month = month_start(dt_util.utcnow(), local_tz)
+        last_cost_start, last_cost_sum = await self._async_last_cost()
+
+        if last_cost_start is None:
+            from_hour = EPOCH
+        else:
+            candidates = [last_cost_start + timedelta(hours=1)]
+            if written:
+                candidates.append(min(written))
+            from_hour = min(candidates)
+
+        usage = await self._async_states(self._usage_statistic_id, month_start(from_hour, local_tz))
+        usage.update(written)
+        if not usage:
+            return
+        if last_cost_start is None:
+            from_hour = min(usage)
+        existing = await self._async_states(self.statistic_id, min(from_hour, now_month))
+
+        priced = hourly_costs(pricing, usage, local_tz)
+        reprice = set(written) if reprice_written else set()
+        costs: HourlyValues = {hour: cost for hour, cost in existing.items() if hour < from_hour}
+        for hour in sorted(usage):
+            if hour < from_hour:
+                continue
+            costs[hour] = priced[hour] if hour in reprice or hour not in existing else existing[hour]
+
+        running_sum = await self._async_sum_before(from_hour, last_cost_start, last_cost_sum)
+        statistics = self._statistics(((hour, costs[hour]) for hour in sorted(costs) if hour >= from_hour), running_sum)
+        if statistics:
+            LOGGER.debug(
+                "Adding %s hourly cost statistics for %s from %s", len(statistics), self.statistic_id, from_hour
+            )
+            async_add_external_statistics(
+                self._hass,
+                build_cost_metadata(self.statistic_id, self._hass.config.currency, self._name_fn()),
+                statistics,
+            )
+        self.month_cost = round(sum(cost for hour, cost in costs.items() if hour >= now_month), 2)
+
+    async def async_load_month_cost(self) -> None:
+        """Read this month's cost from the statistic, for the sensor after a restart."""
+        if not self.enabled:
+            return
+        local_tz = dt_util.get_time_zone(self._hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
+        costs = await self._async_states(self.statistic_id, month_start(dt_util.utcnow(), local_tz))
+        self.month_cost = round(sum(costs.values()), 2)
+
+    @staticmethod
+    def _statistics(costs: Iterable[tuple[datetime, float]], running_sum: float) -> list[StatisticData]:
+        """Return statistic rows with a running sum."""
+        statistics: list[StatisticData] = []
+        for hour, cost in costs:
+            state = round(cost, COST_PRECISION)
+            running_sum += state
+            statistics.append(StatisticData(start=hour, state=state, sum=round(running_sum, COST_PRECISION)))
+        return statistics
+
+    async def _async_last_cost(self) -> tuple[datetime | None, float]:
+        """Return the start and running sum of the newest cost hour."""
+        last_stats = await get_instance(self._hass).async_add_executor_job(
+            get_last_statistics,
+            self._hass,
+            1,
+            self.statistic_id,
+            True,
+            {"sum"},
+        )
+        rows = last_stats.get(self.statistic_id)
+        if not rows or (start := rows[0].get("start")) is None:
+            return None, 0.0
+        return dt_util.utc_from_timestamp(start), float(rows[0].get("sum") or 0)
+
+    async def _async_states(self, statistic_id: str, start: datetime) -> HourlyValues:
+        """Return each hour's value of a statistic from start onwards."""
+        stats = await get_instance(self._hass).async_add_executor_job(
+            statistics_during_period,
+            self._hass,
+            start,
+            None,
+            {statistic_id},
+            "hour",
+            None,
+            {"state"},
+        )
+        return {
+            dt_util.utc_from_timestamp(row_start): float(row.get("state") or 0)
+            for row in stats.get(statistic_id, [])
+            if (row_start := row.get("start")) is not None
+        }
+
+    async def _async_sum_before(self, start: datetime, last_start: datetime | None, last_sum: float) -> float:
+        """Return the cost running sum of the last hour before start."""
+        if last_start is None:
+            return 0.0
+        if last_start < start:
+            return last_sum
+        # Look at the previous day first, then at the whole history
+        for period_start in (start - timedelta(days=1), EPOCH):
+            stats = await get_instance(self._hass).async_add_executor_job(
+                statistics_during_period,
+                self._hass,
+                period_start,
+                start,
+                {self.statistic_id},
+                "hour",
+                None,
+                {"sum"},
+            )
+            if rows := stats.get(self.statistic_id):
+                return float(rows[-1].get("sum") or 0)
+        return 0.0
