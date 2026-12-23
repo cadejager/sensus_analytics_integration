@@ -12,6 +12,7 @@ from custom_components.sensus_analytics.const import (
     COMMODITY_WATER,
     CONF_ACCOUNT_NUMBER,
     CONF_BASE_URL,
+    CONF_BILLING_DAY,
     CONF_COMMODITY,
     CONF_METER_NUMBER,
     CONF_SERVICE_FEE,
@@ -29,6 +30,7 @@ from custom_components.sensus_analytics.const import (
     CONF_TOD_MID_START,
     CONF_TOD_WEEKENDS_LOW,
     CONF_UNIT_TYPE,
+    DEFAULT_BILLING_DAY,
     DEFAULT_UNIT_TYPE,
     UNIT_CCF,
     UNIT_GALLONS,
@@ -39,6 +41,13 @@ from homeassistant.helpers import selector
 # Not a plain float: that form field silently drops a pasted value ending in 0, such as 0.1970
 _PRICING_NUMBER = selector.NumberSelector(
     selector.NumberSelectorConfig(min=0, step="any", mode=selector.NumberSelectorMode.BOX),
+)
+
+_BILLING_DAY_SELECTOR = selector.SelectSelector(
+    selector.SelectSelectorConfig(
+        options=[str(day) for day in range(1, 32)],
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    ),
 )
 
 
@@ -113,7 +122,7 @@ def get_user_schema(defaults: Mapping[str, Any] | None = None) -> probatio.Schem
 
 
 def water_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
-    """Return the water display unit and the optional tiered pricing fields.
+    """Return the water display unit, the billing day and the optional tiered pricing fields.
 
     Leaving the tier 1 price empty turns the cost sensors off.
     """
@@ -121,6 +130,10 @@ def water_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
         probatio.Required(CONF_UNIT_TYPE, default=defaults.get(CONF_UNIT_TYPE, DEFAULT_UNIT_TYPE)): probatio.In(
             [UNIT_CCF, UNIT_GALLONS],
         ),
+        probatio.Required(
+            CONF_BILLING_DAY,
+            default=str(defaults.get(CONF_BILLING_DAY, DEFAULT_BILLING_DAY)),
+        ): _BILLING_DAY_SELECTOR,
         _number_key(CONF_TIER1_PRICE, defaults, required=False): _PRICING_NUMBER,
         _number_key(CONF_TIER1_GALLONS, defaults, required=False): _PRICING_NUMBER,
         _number_key(CONF_TIER2_PRICE, defaults, required=False): _PRICING_NUMBER,

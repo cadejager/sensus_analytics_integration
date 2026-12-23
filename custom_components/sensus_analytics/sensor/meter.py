@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import Any
 
 from custom_components.sensus_analytics.const import COMMODITY_ELECTRIC, COMMODITY_WATER, UNIT_GALLONS, UNIT_KWH
@@ -17,7 +17,13 @@ from custom_components.sensus_analytics.utils.commodity import (
     display_unit,
     entry_commodity,
 )
-from custom_components.sensus_analytics.utils.pricing import ElectricPricing, WaterPricing, pricing_for
+from custom_components.sensus_analytics.utils.pricing import (
+    ElectricPricing,
+    WaterPricing,
+    billing_day,
+    billing_period_start,
+    pricing_for,
+)
 from custom_components.sensus_analytics.utils.units import (
     as_float as _as_float,
     convert_usage,
@@ -144,10 +150,10 @@ def _calculate_tiered_cost(
 
 
 def _monthly_cost(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
-    """Return the estimated cost for the current month so far.
+    """Return the estimated cost for the current billing period so far.
 
     Electric is priced hour by hour, so it comes from the cost statistic and runs through the
-    last imported hour; water is priced from this month's usage.
+    last imported hour; water is priced from the period's usage.
     """
     entry = coordinator.config_entry
     if entry_commodity(entry) == COMMODITY_ELECTRIC:
@@ -156,7 +162,10 @@ def _monthly_cost(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | 
         if pricing is None or month_cost is None:
             return None
         return round(month_cost + pricing.monthly_fee, 2)
-    return _calculate_tiered_cost(coordinator, _monthly_usage(coordinator), include_service_fee=True)
+    data = _data(coordinator)
+    # Only present when the billing period isn't the calendar month
+    usage = data.get("billingPeriodUsage", data.get("billingUsage"))
+    return _calculate_tiered_cost(coordinator, _convert_usage(coordinator, usage), include_service_fee=True)
 
 
 def _daily_fee(coordinator: SensusAnalyticsDataUpdateCoordinator) -> float | None:
@@ -244,6 +253,13 @@ def _start_of_month(coordinator: SensusAnalyticsDataUpdateCoordinator) -> dateti
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
+def _start_of_billing_period(coordinator: SensusAnalyticsDataUpdateCoordinator) -> datetime:
+    """Return the start of the current billing period; without a billing day, that is the month."""
+    local_tz = _local_tz(coordinator)
+    first_day = billing_period_start(datetime.now(local_tz).date(), billing_day(coordinator.config_entry))
+    return datetime.combine(first_day, time.min, tzinfo=local_tz)
+
+
 def _previous_hour(coordinator: SensusAnalyticsDataUpdateCoordinator) -> datetime:
     """Return the previous local hour."""
     now = datetime.now(_local_tz(coordinator))
@@ -321,7 +337,7 @@ ENTITY_DESCRIPTIONS: tuple[SensusAnalyticsSensorEntityDescription, ...] = (
         unit_fn=_currency,
         device_class=SensorDeviceClass.MONETARY,
         state_class=SensorStateClass.TOTAL,
-        last_reset_fn=_start_of_month,
+        last_reset_fn=_start_of_billing_period,
     ),
     SensusAnalyticsSensorEntityDescription(
         key="daily_fee",

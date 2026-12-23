@@ -13,15 +13,16 @@
 
 Water meters then get a second step:
 
-| Option       | Required | Description                                                                 |
-| ------------ | -------- | --------------------------------------------------------------------------- |
-| Unit Type    | Yes      | Display usage as `CCF` or `gal`                                             |
-| Tier 1 Price | No       | Tier 1 price per display unit; leave empty to skip the cost sensors         |
-| Tier 1 Limit | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit |
-| Tier 2 Price | No       | Tier 2 price per display unit                                               |
-| Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit |
-| Tier 3 Price | No       | Tier 3 price per display unit                                               |
-| Service Fee  | No       | Fixed monthly service fee included in monthly cost                          |
+| Option       | Required | Description                                                                             |
+| ------------ | -------- | --------------------------------------------------------------------------------------- |
+| Unit Type    | Yes      | Display usage as `CCF` or `gal`                                                         |
+| Billing Day  | Yes      | Day of the month your billing period starts; the tiers and monthly cost start over then |
+| Tier 1 Price | No       | Tier 1 price per display unit; leave empty to skip the cost sensors                     |
+| Tier 1 Limit | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit             |
+| Tier 2 Price | No       | Tier 2 price per display unit                                                           |
+| Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit             |
+| Tier 3 Price | No       | Tier 3 price per display unit                                                           |
+| Service Fee  | No       | Fixed monthly service fee included in monthly cost                                      |
 
 Electric meters then get an optional pricing step:
 
@@ -49,6 +50,7 @@ The monthly cost and daily fee sensors are estimates based on the prices you ent
 - **Tier limits are optional.** They are blank by default; leave a limit blank (or 0) when you don't need it.
 - **One flat rate:** enter only Tier 1 Price and leave both tier limits blank (or 0).
 - **Two tiers:** set Tier 1 Limit, Tier 1 Price, and Tier 2 Price. Leave Tier 2 Limit blank (or 0).
+- **Billing Day** is the day of the month your water billing period starts, as shown on your bill. The tiers and the Monthly Cost sensor start over on that day. Months without that day use their last day. Monthly Usage still covers the calendar month.
 - **CF vs. CCF:** Sensus meters usually report in `CF` (cubic feet), shown by the Native Usage Unit sensor. The integration converts that to your display unit. 1 CCF is 100 cubic feet, or about 748 gallons.
 
 ### Electric time-of-day pricing
@@ -65,25 +67,26 @@ Meters with prices (water with a Tier 1 Price, electric with a Low Price) also g
 - **The first time you enter prices, the existing usage history is priced** with them, so cost history starts as far back as usage history.
 - **Changing prices later only affects hours imported from then on.** Hours that already have a cost keep it. Yesterday and today are always re-imported, so they pick up new prices too.
 - **The monthly service fee isn't in the hourly cost**; it is only in the Monthly Cost sensor.
-- **Water tiers count from the first of each month.**
+- **Water tiers count from your Billing Day.** Like a price change, changing it doesn't rewrite hours that already have a cost.
 - **Electric Monthly Cost runs through the last imported hour**, because each hour is priced once its usage arrives.
 
 ## Options Flow
 
-Use **Settings** -> **Devices & Services** -> **Sensus Analytics** -> **Configure** to change display and calculation settings. Water meters can change their display unit and tiered prices, electric meters their time-of-day prices; gas meters only have the update interval.
+Use **Settings** -> **Devices & Services** -> **Sensus Analytics** -> **Configure** to change display and calculation settings. Water meters can change their display unit, billing day, and tiered prices, electric meters their time-of-day prices; gas meters only have the update interval.
 
-| Option          | Default     | Description                                                                 |
-| --------------- | ----------- | --------------------------------------------------------------------------- |
-| Unit Type       | `CCF`       | Display usage as CCF or gallons                                             |
-| Tier 1 Limit    | Blank       | Usage billed at the tier 1 price before tier 2 starts, in your display unit |
-| Tier 1 Price    | Blank       | Tier 1 price per display unit; blank means no cost sensors                  |
-| Tier 2 Limit    | Blank       | Usage billed at the tier 2 price before tier 3 starts, in your display unit |
-| Tier 2 Price    | Blank       | Tier 2 price per display unit                                               |
-| Tier 3 Price    | Blank       | Tier 3 price per display unit                                               |
-| Service Fee     | Blank       | Fixed monthly billing service fee                                           |
-| Update Interval | `5` minutes | Polling interval, 1 to 1440 minutes                                         |
+| Option          | Default     | Description                                                                             |
+| --------------- | ----------- | --------------------------------------------------------------------------------------- |
+| Unit Type       | `CCF`       | Display usage as CCF or gallons                                                         |
+| Billing Day     | `1`         | Day of the month your billing period starts; the tiers and monthly cost start over then |
+| Tier 1 Limit    | Blank       | Usage billed at the tier 1 price before tier 2 starts, in your display unit             |
+| Tier 1 Price    | Blank       | Tier 1 price per display unit; blank means no cost sensors                              |
+| Tier 2 Limit    | Blank       | Usage billed at the tier 2 price before tier 3 starts, in your display unit             |
+| Tier 2 Price    | Blank       | Tier 2 price per display unit                                                           |
+| Tier 3 Price    | Blank       | Tier 3 price per display unit                                                           |
+| Service Fee     | Blank       | Fixed monthly billing service fee                                                       |
+| Update Interval | `5` minutes | Polling interval, 1 to 1440 minutes                                                     |
 
-Unit Type and Update Interval are required. With a Tier 1 Price set, blank tier limit, price, and fee fields are treated as zero.
+Unit Type, Billing Day, and Update Interval are required. With a Tier 1 Price set, blank tier limit, price, and fee fields are treated as zero.
 
 Changing Unit Type starts a new **Sensus Analytics water usage** statistic in the new unit (backfilled for 30 days). Select it again under **Settings** -> **Dashboards** -> **Energy** -> **Water consumption**. See [Energy Dashboard](../../README.md#energy-dashboard) in the README.
 

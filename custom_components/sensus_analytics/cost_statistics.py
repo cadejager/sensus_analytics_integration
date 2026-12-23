@@ -6,13 +6,13 @@ as ``sensus_analytics:<account>_<meter>_<commodity>_cost``, on the same hours as
 
 - The first time prices are set, every hour of usage already imported is priced.
 - After that, only hours without a cost yet, and hours whose usage the regular import has just
-  rewritten, are priced. Changing the prices never rewrites hours that already have a cost.
+  rewritten, are priced. Changing the prices or the billing day never rewrites hours that already have a cost.
 - The monthly fee is not part of the hourly cost; the Monthly Cost sensor adds it.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING
 
 from homeassistant.components.recorder.models import StatisticData, StatisticMeanType, StatisticMetaData
@@ -25,7 +25,7 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import DOMAIN, LOGGER
-from .utils.pricing import hourly_costs, pricing_for
+from .utils.pricing import billing_day, billing_period_start, hourly_costs, pricing_for
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -61,14 +61,14 @@ def build_cost_metadata(statistic_id: str, currency: str, name: str) -> Statisti
     )
 
 
-def month_start(moment: datetime, local_tz: tzinfo) -> datetime:
-    """Return the start of the local month containing a moment, in UTC."""
-    local = moment.astimezone(local_tz)
-    return dt_util.as_utc(local.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+def period_start(moment: datetime, local_tz: tzinfo, start_day: int) -> datetime:
+    """Return the local start of the billing period containing a moment, in UTC."""
+    first_day = billing_period_start(moment.astimezone(local_tz).date(), start_day)
+    return dt_util.as_utc(datetime.combine(first_day, time.min, tzinfo=local_tz))
 
 
 class SensusAnalyticsCostStatistics:
-    """Price imported hourly usage and keep the cost statistic and this month's total current."""
+    """Price imported hourly usage and keep the cost statistic and this billing period's total current."""
 
     def __init__(
         self,
@@ -85,7 +85,7 @@ class SensusAnalyticsCostStatistics:
         self.statistic_id = statistic_id
         self._usage_statistic_id = usage_statistic_id
         self._name_fn = name_fn
-        # Cost of this month's imported hours, without the monthly fee; None until first computed
+        # Cost of this billing period's imported hours, without the monthly fee; None until first computed
         self.month_cost: float | None = None
 
     @property
@@ -106,7 +106,8 @@ class SensusAnalyticsCostStatistics:
         # Let the usage the import just queued land first, so the reads below see it
         await get_instance(self._hass).async_block_till_done()
         local_tz = dt_util.get_time_zone(self._hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
-        now_month = month_start(dt_util.utcnow(), local_tz)
+        start_day = billing_day(self._entry)
+        now_period = period_start(dt_util.utcnow(), local_tz, start_day)
         last_cost_start, last_cost_sum = await self._async_last_cost()
 
         if last_cost_start is None:
@@ -117,13 +118,13 @@ class SensusAnalyticsCostStatistics:
                 candidates.append(min(written))
             from_hour = min(candidates)
 
-        usage = await self._async_states(self._usage_statistic_id, month_start(from_hour, local_tz))
+        usage = await self._async_states(self._usage_statistic_id, period_start(from_hour, local_tz, start_day))
         usage.update(written)
         if not usage:
             return
         if last_cost_start is None:
             from_hour = min(usage)
-        existing = await self._async_states(self.statistic_id, min(from_hour, now_month))
+        existing = await self._async_states(self.statistic_id, min(from_hour, now_period))
 
         priced = hourly_costs(pricing, usage, local_tz)
         reprice = set(written) if reprice_written else set()
@@ -144,14 +145,15 @@ class SensusAnalyticsCostStatistics:
                 build_cost_metadata(self.statistic_id, self._hass.config.currency, self._name_fn()),
                 statistics,
             )
-        self.month_cost = round(sum(cost for hour, cost in costs.items() if hour >= now_month), 2)
+        self.month_cost = round(sum(cost for hour, cost in costs.items() if hour >= now_period), 2)
 
     async def async_load_month_cost(self) -> None:
-        """Read this month's cost from the statistic, for the sensor after a restart."""
+        """Read this billing period's cost from the statistic, for the sensor after a restart."""
         if not self.enabled:
             return
         local_tz = dt_util.get_time_zone(self._hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
-        costs = await self._async_states(self.statistic_id, month_start(dt_util.utcnow(), local_tz))
+        start = period_start(dt_util.utcnow(), local_tz, billing_day(self._entry))
+        costs = await self._async_states(self.statistic_id, start)
         self.month_cost = round(sum(costs.values()), 2)
 
     @staticmethod

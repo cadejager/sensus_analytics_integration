@@ -68,15 +68,16 @@ The setup flow asks for:
 
 For a water meter, a second step asks for:
 
-| Name         | Required | Description                                                                            |
-| ------------ | -------- | -------------------------------------------------------------------------------------- |
-| Unit Type    | Yes      | Display usage as `CCF` or `gal`                                                        |
-| Tier 1 Price | No       | Tier 1 price per display unit (per CCF or per gallon); leave empty for no cost sensors |
-| Tier 1 Limit | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit            |
-| Tier 2 Price | No       | Tier 2 price per display unit                                                          |
-| Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit            |
-| Tier 3 Price | No       | Tier 3 price per display unit                                                          |
-| Service Fee  | No       | Fixed monthly service fee for billing estimates                                        |
+| Name         | Required | Description                                                                             |
+| ------------ | -------- | --------------------------------------------------------------------------------------- |
+| Unit Type    | Yes      | Display usage as `CCF` or `gal`                                                         |
+| Billing Day  | Yes      | Day of the month your billing period starts; the tiers and monthly cost start over then |
+| Tier 1 Price | No       | Tier 1 price per display unit (per CCF or per gallon); leave empty for no cost sensors  |
+| Tier 1 Limit | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit             |
+| Tier 2 Price | No       | Tier 2 price per display unit                                                           |
+| Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit             |
+| Tier 3 Price | No       | Tier 3 price per display unit                                                           |
+| Service Fee  | No       | Fixed monthly service fee for billing estimates                                         |
 
 Electric meters get an optional time-of-day pricing step. Gas meters have no pricing, since gas prices usually vary.
 To track several meters, add the integration once for each.
@@ -92,13 +93,14 @@ The monthly cost and daily fee sensors are estimates based on the prices you ent
 - **Tier limits are optional.** They are blank by default; leave a limit blank (or 0) when you don't need it.
 - **One flat rate:** enter only Tier 1 Price and leave both tier limits blank (or 0).
 - **Two tiers:** set Tier 1 Limit, Tier 1 Price, and Tier 2 Price. Leave Tier 2 Limit blank (or 0).
+- **Billing Day:** pick the day of the month your water billing period starts. The tiers and the monthly cost start over on that day.
 - **CF vs. CCF:** Sensus meters usually report in `CF` (cubic feet), shown by the Native Usage Unit sensor. The integration converts that to your display unit. 1 CCF is 100 cubic feet, or about 748 gallons.
 
 ### Step 3: Adjust Options
 
 After setup, use **Settings** -> **Devices & Services** -> **Sensus Analytics** -> **Configure** to update:
 
-- Display unit (water)
+- Display unit and billing day (water)
 - Tiered pricing and service fee (water)
 - Update interval
 
@@ -163,7 +165,7 @@ Data from Sensus Analytics is not real time, so it is normal for the sensors to 
 - **The Energy dashboard shows usage up to the latest hour with usage.** The portal reports hours it has no reading for yet as 0, the same as hours without usage. The integration leaves those blank until a later hour has usage, which proves the zeros before it were real. A meter you don't use for days stays at its last use, then the gap is filled with zeros.
 - **Usage always lands on the hour it happened,** however late it is published, and corrections to yesterday or today replace the earlier numbers.
 - **Sensors record data when it arrives.** Home Assistant can't backdate sensor history, so use the Energy dashboard or a Statistics graph card with the [Sensus Analytics usage statistics](#energy-dashboard) to look at past hours.
-- **Daily Usage and Daily Fee describe the previous day; Monthly Usage covers the current calendar month so far.**
+- **Daily Usage and Daily Fee describe the previous day; Monthly Usage covers the current calendar month so far.** Water's Monthly Cost covers the current billing period, which starts on your Billing Day.
 - **The Last Hour sensors show the same clock hour from the previous day.**
 - **Reloading won't make data arrive sooner.** The `sensus_analytics.reload_data` action only fetches what Sensus Analytics has already published.
 

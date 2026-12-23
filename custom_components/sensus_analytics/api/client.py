@@ -15,12 +15,13 @@ from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 
-from custom_components.sensus_analytics.const import COMMODITY_WATER, LOGGER
+from custom_components.sensus_analytics.const import COMMODITY_WATER, DEFAULT_BILLING_DAY, LOGGER
+from custom_components.sensus_analytics.utils.pricing import billing_period_start
 from homeassistant.util import dt as dt_util
 
 RAIN_UNITS = frozenset({"INCH", "INCHES", "MILLIMETER", "MILLIMETERS", "MM"})
 TEMPERATURE_UNITS = frozenset({"CELSIUS", "FAHRENHEIT"})
-# Days of daily data requested on every update; enough to cover the current billing month
+# Days of daily data requested on every update; enough to cover the current month or billing period
 DAILY_HISTORY_DAYS = 32
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
 
@@ -153,10 +154,13 @@ class SensusAnalyticsApiClient:
         account_number: str,
         meter_number: str,
         now: datetime,
+        billing_day: int = DEFAULT_BILLING_DAY,
     ) -> dict[str, Any]:
         """Authenticate and fetch the current usage summary for a meter.
 
         ``now`` must be timezone aware; its time zone defines the local days and months.
+        ``billing_day`` is the day of the month the billing period starts; when that isn't the
+        first, the result also has ``billingPeriodUsage``.
         The daily series is required; the monthly series, the hourly series and the meter
         details are best effort, so a hiccup in one of them never fails the whole update.
         """
@@ -205,6 +209,8 @@ class SensusAnalyticsApiClient:
             local_tz=local_tz,
             daily_by_date=daily_by_date,
         )
+        if billing_day != DEFAULT_BILLING_DAY:
+            data["billingPeriodUsage"] = self._usage_since(billing_period_start(today, billing_day), daily_by_date)
 
         yesterday_start_ms = _local_midnight_ms(today - timedelta(days=1), local_tz)
         today_start_ms = _local_midnight_ms(today, local_tz)
@@ -275,10 +281,13 @@ class SensusAnalyticsApiClient:
                 if self._local_date(entry["timestamp"], local_tz) == month_start and entry["usage"] is not None:
                     return entry["usage"]
 
-        month_usage = [
-            entry["usage"] for day, entry in daily_by_date.items() if day >= month_start and entry["usage"] is not None
-        ]
-        return sum(month_usage) if month_usage else None
+        return self._usage_since(month_start, daily_by_date)
+
+    @staticmethod
+    def _usage_since(start: date, daily_by_date: dict[date, dict[str, Any]]) -> float | None:
+        """Return the total usage from a day onwards, or None when no day has a value."""
+        usage = [entry["usage"] for day, entry in daily_by_date.items() if day >= start and entry["usage"] is not None]
+        return sum(usage) if usage else None
 
     async def _async_get_series(
         self,

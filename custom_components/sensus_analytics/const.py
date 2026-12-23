@@ -21,6 +21,7 @@ CONF_TIER2_GALLONS = "tier2_gallons"
 CONF_TIER2_PRICE = "tier2_price"
 CONF_TIER3_PRICE = "tier3_price"
 CONF_SERVICE_FEE = "service_fee"
+CONF_BILLING_DAY = "billing_day"
 CONF_TOD_HIGH_PRICE = "tod_high_price"
 CONF_TOD_HIGH_START = "tod_high_start"
 CONF_TOD_HIGH_END = "tod_high_end"
@@ -33,6 +34,7 @@ CONF_UPDATE_INTERVAL_MINUTES = "update_interval_minutes"
 
 DEFAULT_UNIT_TYPE = "CCF"
 DEFAULT_UPDATE_INTERVAL_MINUTES = 5
+DEFAULT_BILLING_DAY = 1
 
 UNIT_CCF = "CCF"
 UNIT_GALLONS = "gal"

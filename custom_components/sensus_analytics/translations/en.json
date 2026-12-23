@@ -27,6 +27,7 @@
         "description": "Choose how water usage is shown. Pricing is optional: leave the tier 1 price empty if you don't want cost sensors.",
         "data": {
           "unit_type": "Unit Type",
+          "billing_day": "Billing Day",
           "tier1_price": "Tier 1 Price",
           "tier1_gallons": "Tier 1 Limit",
           "tier2_price": "Tier 2 Price",
@@ -36,6 +37,7 @@
         },
         "data_description": {
           "unit_type": "Display usage values in CCF (100 cubic feet) or gallons. Tier limits and prices below use this same unit.",
+          "billing_day": "The day of the month your water billing period starts. The price tiers and the monthly cost start over on this day. Months without that day use their last day.",
           "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill. Leave empty to skip the cost sensors.",
           "tier1_gallons": "How much usage is billed at the tier 1 price before tier 2 starts, in your display unit. Leave at 0 if you have a single flat rate.",
           "tier2_price": "Tier 2 price per display unit.",
@@ -110,6 +112,7 @@
         "title": "Configure Sensus Analytics Options",
         "data": {
           "unit_type": "Unit Type",
+          "billing_day": "Billing Day",
           "tier1_gallons": "Tier 1 Limit",
           "tier1_price": "Tier 1 Price",
           "tier2_gallons": "Tier 2 Limit",
@@ -128,6 +131,7 @@
         },
         "data_description": {
           "unit_type": "Display usage values in CCF (100 cubic feet) or gallons. Tier limits and prices below use this same unit.",
+          "billing_day": "The day of the month your water billing period starts. The price tiers and the monthly cost start over on this day. Months without that day use their last day.",
           "tier1_gallons": "How much usage is billed at the tier 1 price before tier 2 starts, in your display unit. Leave at 0 if you have a single flat rate.",
           "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill. Leave empty to skip the cost sensors.",
           "tier2_gallons": "How much usage is billed at the tier 2 price before tier 3 starts, in your display unit. Leave at 0 if you have two tiers or fewer.",

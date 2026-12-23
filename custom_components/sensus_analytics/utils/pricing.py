@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from calendar import monthrange
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import date, datetime, tzinfo
 from typing import TYPE_CHECKING, Any
 
 from custom_components.sensus_analytics.const import (
     COMMODITY_ELECTRIC,
     COMMODITY_WATER,
+    CONF_BILLING_DAY,
     CONF_SERVICE_FEE,
     CONF_TIER1_GALLONS,
     CONF_TIER1_PRICE,
@@ -23,6 +25,7 @@ from custom_components.sensus_analytics.const import (
     CONF_TOD_MID_PRICE,
     CONF_TOD_MID_START,
     CONF_TOD_WEEKENDS_LOW,
+    DEFAULT_BILLING_DAY,
 )
 from custom_components.sensus_analytics.utils.commodity import entry_commodity
 from custom_components.sensus_analytics.utils.units import as_float
@@ -52,6 +55,23 @@ def _hour(value: Any) -> int | None:
     if number is None or not 0 <= number <= 23 or number != int(number):
         return None
     return int(number)
+
+
+def billing_day(entry: ConfigEntry) -> int:
+    """Return the day of the month the entry's billing period starts; only water has the setting."""
+    return int(_value(entry, CONF_BILLING_DAY) or DEFAULT_BILLING_DAY)
+
+
+def billing_period_start(day: date, start_day: int) -> date:
+    """Return the first day of the billing period containing a day.
+
+    In a month without the start day, the period starts on the month's last day.
+    """
+    start = date(day.year, day.month, min(start_day, monthrange(day.year, day.month)[1]))
+    if start <= day:
+        return start
+    year, month = (day.year, day.month - 1) if day.month > 1 else (day.year - 1, 12)
+    return date(year, month, min(start_day, monthrange(year, month)[1]))
 
 
 def in_hours(hour: int, start: int, end: int) -> bool:
@@ -128,6 +148,7 @@ class WaterPricing:
     tier2_limit: float
     tier3_price: float
     monthly_fee: float
+    billing_day: int
 
     @classmethod
     def from_entry(cls, entry: ConfigEntry) -> WaterPricing | None:
@@ -141,10 +162,11 @@ class WaterPricing:
             tier2_limit=_float(entry, CONF_TIER2_GALLONS),
             tier3_price=_float(entry, CONF_TIER3_PRICE),
             monthly_fee=_float(entry, CONF_SERVICE_FEE),
+            billing_day=billing_day(entry),
         )
 
     def usage_cost(self, usage: float) -> float:
-        """Return the cost of usage counted from the start of a billing month, without the fee.
+        """Return the cost of usage counted from the start of a billing period, without the fee.
 
         A tier limit of 0 means that tier has no limit.
         """
@@ -177,23 +199,24 @@ def hourly_costs(
 ) -> dict[datetime, float]:
     """Return the cost of each hour's usage, without the monthly fee.
 
-    Water tiers count usage from the start of each local month, so for water the usage must
-    start at a month boundary (or at the first hour there is) for the tiers to come out right.
+    Water tiers count usage from the start of each billing period, so for water the usage must
+    start at a period boundary (or at the first hour there is) for the tiers to come out right.
     """
     costs: dict[datetime, float] = {}
-    month: tuple[int, int] | None = None
-    month_usage = 0.0
+    period: date | None = None
+    period_usage = 0.0
     for start in sorted(usage_by_hour):
         usage = usage_by_hour[start]
         local_start = start.astimezone(local_tz)
         if isinstance(pricing, ElectricPricing):
             costs[start] = usage * pricing.price_at(local_start)
             continue
-        if (local_start.year, local_start.month) != month:
-            month = (local_start.year, local_start.month)
-            month_usage = 0.0
-        costs[start] = pricing.usage_cost(month_usage + usage) - pricing.usage_cost(month_usage)
-        month_usage += usage
+        hour_period = billing_period_start(local_start.date(), pricing.billing_day)
+        if hour_period != period:
+            period = hour_period
+            period_usage = 0.0
+        costs[start] = pricing.usage_cost(period_usage + usage) - pricing.usage_cost(period_usage)
+        period_usage += usage
     return costs
 
 
