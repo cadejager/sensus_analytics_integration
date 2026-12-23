@@ -7,8 +7,10 @@ from typing import Any
 from custom_components.sensus_analytics.config_flow_handler.schemas import get_options_schema
 from custom_components.sensus_analytics.const import (
     COMMODITY_ELECTRIC,
+    COMMODITY_GAS,
     COMMODITY_WATER,
     CONF_COMMODITY,
+    CONF_GAS_PRICE,
     CONF_SERVICE_FEE,
     CONF_TIER1_GALLONS,
     CONF_TIER1_PRICE,
@@ -36,6 +38,7 @@ ELECTRIC_PRICING_KEYS = (
     CONF_TOD_MID_PRICE,
     CONF_TOD_MID_START,
 )
+GAS_PRICING_KEYS = (CONF_GAS_PRICE, CONF_SERVICE_FEE)
 PRICING_KEYS = (
     CONF_SERVICE_FEE,
     CONF_TIER1_GALLONS,
@@ -66,6 +69,8 @@ class SensusAnalyticsOptionsFlow(config_entries.OptionsFlowWithReload):
                     user_input = dict.fromkeys(PRICING_KEYS) | user_input
                 elif commodity == COMMODITY_ELECTRIC:
                     user_input = dict.fromkeys(ELECTRIC_PRICING_KEYS) | user_input
+                elif commodity == COMMODITY_GAS:
+                    user_input = dict.fromkeys(GAS_PRICING_KEYS) | user_input
                 return self.async_create_entry(title="", data=user_input)
 
         defaults = {**self.config_entry.data, **self.config_entry.options, **(user_input or {})}

@@ -24,9 +24,10 @@
       },
       "water": {
         "title": "Water meter settings",
-        "description": "Choose how water usage is shown. Pricing is optional: leave the tier 1 price empty if you don't want cost sensors.",
+        "description": "Choose how water usage is shown. Pricing is optional: leave the tier 1 price empty if you don't want cost sensors. If the Los Alamos Utility Rates integration is set up, its rates are used instead of prices entered here.",
         "data": {
           "unit_type": "Unit Type",
+          "billing_day": "Billing Day",
           "tier1_price": "Tier 1 Price",
           "tier1_gallons": "Tier 1 Limit",
           "tier2_price": "Tier 2 Price",
@@ -36,6 +37,7 @@
         },
         "data_description": {
           "unit_type": "Display usage values in CCF (100 cubic feet) or gallons. Tier limits and prices below use this same unit.",
+          "billing_day": "The day of the month your water billing period starts. The price tiers and the monthly cost start over on this day. Months without that day use their last day.",
           "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill. Leave empty to skip the cost sensors.",
           "tier1_gallons": "How much usage is billed at the tier 1 price before tier 2 starts, in your display unit. Leave at 0 if you have a single flat rate.",
           "tier2_price": "Tier 2 price per display unit.",
@@ -46,7 +48,7 @@
       },
       "electric": {
         "title": "Electric pricing",
-        "description": "Pricing is optional: leave the low price empty if you don't want cost tracking. Add per-kWh charges such as fuel or delivery into each price.",
+        "description": "Pricing is optional: leave the low price empty if you don't want cost tracking. Add per-kWh charges such as fuel or delivery into each price. If the Los Alamos Utility Rates integration is set up, its rates are used instead of prices entered here.",
         "data": {
           "tod_low_price": "Low Price",
           "tod_high_price": "High Price",
@@ -67,6 +69,18 @@
           "tod_mid_start": "First hour of the mid period.",
           "tod_mid_end": "The mid period runs up to, but not including, this hour.",
           "tod_weekends_low": "Bill every hour on Saturday and Sunday at the low price.",
+          "service_fee": "Fixed monthly charge, added to the monthly cost."
+        }
+      },
+      "gas": {
+        "title": "Gas pricing",
+        "description": "Pricing is optional: leave the price empty if you don't want cost tracking. If the Los Alamos Utility Rates integration is set up, its rates are used instead of prices entered here.",
+        "data": {
+          "gas_price": "Price",
+          "service_fee": "Service Fee"
+        },
+        "data_description": {
+          "gas_price": "Price per CCF. If your bill charges per therm, multiply that price by the therms per CCF on your bill. Leave empty to skip gas cost.",
           "service_fee": "Fixed monthly charge, added to the monthly cost."
         }
       },
@@ -110,6 +124,7 @@
         "title": "Configure Sensus Analytics Options",
         "data": {
           "unit_type": "Unit Type",
+          "billing_day": "Billing Day",
           "tier1_gallons": "Tier 1 Limit",
           "tier1_price": "Tier 1 Price",
           "tier2_gallons": "Tier 2 Limit",
@@ -124,10 +139,12 @@
           "tod_mid_price": "Mid Price",
           "tod_mid_start": "Mid Starts At",
           "tod_mid_end": "Mid Ends At",
-          "tod_weekends_low": "Weekends at the Low Price"
+          "tod_weekends_low": "Weekends at the Low Price",
+          "gas_price": "Price"
         },
         "data_description": {
           "unit_type": "Display usage values in CCF (100 cubic feet) or gallons. Tier limits and prices below use this same unit.",
+          "billing_day": "The day of the month your water billing period starts. The price tiers and the monthly cost start over on this day. Months without that day use their last day.",
           "tier1_gallons": "How much usage is billed at the tier 1 price before tier 2 starts, in your display unit. Leave at 0 if you have a single flat rate.",
           "tier1_price": "Tier 1 price per display unit (per CCF or per gallon), as shown on your water bill. Leave empty to skip the cost sensors.",
           "tier2_gallons": "How much usage is billed at the tier 2 price before tier 3 starts, in your display unit. Leave at 0 if you have two tiers or fewer.",
@@ -142,9 +159,10 @@
           "tod_mid_price": "Price per kWh during the optional mid period. Where high and mid overlap, the high price applies.",
           "tod_mid_start": "First hour of the mid period.",
           "tod_mid_end": "The mid period runs up to, but not including, this hour.",
-          "tod_weekends_low": "Bill every hour on Saturday and Sunday at the low price."
+          "tod_weekends_low": "Bill every hour on Saturday and Sunday at the low price.",
+          "gas_price": "Price per CCF. If your bill charges per therm, multiply that price by the therms per CCF on your bill. Leave empty to skip gas cost."
         },
-        "description": "Water meters can also change the display unit and the optional tiered pricing; electric meters, the optional time-of-day pricing. Leave the tier 1 price or the low price empty to remove the cost sensors."
+        "description": "Water meters can also change the display unit and the optional tiered pricing; electric meters, the optional time-of-day pricing; gas meters, the optional price. Leave the tier 1 price, the low price or the gas price empty to remove the cost sensors. If the Los Alamos Utility Rates integration is set up, its rates are used instead of prices entered here."
       }
     },
     "error": {

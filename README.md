@@ -15,7 +15,8 @@ A custom Home Assistant integration that monitors water, electric, and gas usage
 - Native and configurable usage units (water: CCF or gallons; electric: kWh; gas: CCF)
 - Meter address, ID, latitude, and longitude
 - Last read timestamp (the latest hour, or day, with recorded usage)
-- Optional estimated monthly cost and daily fee: tiered pricing for water, time-of-day pricing for electric
+- Optional estimated monthly cost and daily fee: tiered pricing for water, time-of-day pricing for electric, one price for gas
+- Prices can come from the [Los Alamos Utility Rates](https://github.com/cadejager/ha-losalamos-utility-rates) integration, with each hour billed at the rate that applied then
 - Hour-by-hour cost in the Energy dashboard for meters with prices
 - Last-hour usage and timestamp from the previous day, plus rainfall and temperature for water meters
 - Hourly usage in the Energy dashboard, recorded on the correct day and at the correct hour
@@ -68,17 +69,18 @@ The setup flow asks for:
 
 For a water meter, a second step asks for:
 
-| Name         | Required | Description                                                                            |
-| ------------ | -------- | -------------------------------------------------------------------------------------- |
-| Unit Type    | Yes      | Display usage as `CCF` or `gal`                                                        |
-| Tier 1 Price | No       | Tier 1 price per display unit (per CCF or per gallon); leave empty for no cost sensors |
-| Tier 1 Limit | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit            |
-| Tier 2 Price | No       | Tier 2 price per display unit                                                          |
-| Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit            |
-| Tier 3 Price | No       | Tier 3 price per display unit                                                          |
-| Service Fee  | No       | Fixed monthly service fee for billing estimates                                        |
+| Name         | Required | Description                                                                             |
+| ------------ | -------- | --------------------------------------------------------------------------------------- |
+| Unit Type    | Yes      | Display usage as `CCF` or `gal`                                                         |
+| Billing Day  | Yes      | Day of the month your billing period starts; the tiers and monthly cost start over then |
+| Tier 1 Price | No       | Tier 1 price per display unit (per CCF or per gallon); leave empty for no cost sensors  |
+| Tier 1 Limit | No       | Usage billed at the tier 1 price before tier 2 starts, in your display unit             |
+| Tier 2 Price | No       | Tier 2 price per display unit                                                           |
+| Tier 2 Limit | No       | Usage billed at the tier 2 price before tier 3 starts, in your display unit             |
+| Tier 3 Price | No       | Tier 3 price per display unit                                                           |
+| Service Fee  | No       | Fixed monthly service fee for billing estimates                                         |
 
-Electric meters get an optional time-of-day pricing step. Gas meters have no pricing, since gas prices usually vary.
+Electric meters get an optional time-of-day pricing step, and gas meters an optional price per CCF.
 To track several meters, add the integration once for each.
 
 > [!IMPORTANT]
@@ -86,27 +88,30 @@ To track several meters, add the integration once for each.
 
 ### Pricing
 
-The monthly cost and daily fee sensors are estimates based on the prices you enter. They are optional and only exist for water meters with a Tier 1 Price and electric meters with a Low Price; clear the price in the options to remove them. Electric prices can have up to three periods (high, mid and low) and bill weekends at the low price. See the [configuration reference](docs/user/CONFIGURATION.md#electric-time-of-day-pricing) for details.
+**In Los Alamos County**, set up the [Los Alamos Utility Rates](https://github.com/cadejager/ha-losalamos-utility-rates) integration and leave the prices here empty. This integration then uses the county's rates, with their dates, for every meter. See [Where prices come from](docs/user/CONFIGURATION.md#where-prices-come-from).
+
+Everywhere else, enter your prices. The monthly cost and daily fee sensors are estimates based on them. They are optional and only exist for water meters with a Tier 1 Price, electric meters with a Low Price and gas meters with a Price; clear the price in the options to remove them. Electric prices can have up to three periods (high, mid and low) and bill weekends at the low price. See the [configuration reference](docs/user/CONFIGURATION.md#electric-time-of-day-pricing) for details.
 
 - **Tier limits and prices use your display unit.** If Unit Type is `CCF`, enter your price per CCF and tier limits in CCF. If it is `gal`, use gallons. Easiest: pick the Unit Type your water bill uses, then copy its numbers as-is.
 - **Tier limits are optional.** They are blank by default; leave a limit blank (or 0) when you don't need it.
 - **One flat rate:** enter only Tier 1 Price and leave both tier limits blank (or 0).
 - **Two tiers:** set Tier 1 Limit, Tier 1 Price, and Tier 2 Price. Leave Tier 2 Limit blank (or 0).
+- **Billing Day:** pick the day of the month your water billing period starts. The tiers and the monthly cost start over on that day.
 - **CF vs. CCF:** Sensus meters usually report in `CF` (cubic feet), shown by the Native Usage Unit sensor. The integration converts that to your display unit. 1 CCF is 100 cubic feet, or about 748 gallons.
 
 ### Step 3: Adjust Options
 
 After setup, use **Settings** -> **Devices & Services** -> **Sensus Analytics** -> **Configure** to update:
 
-- Display unit (water)
-- Tiered pricing and service fee (water)
+- Display unit and billing day (water)
+- Pricing and service fee
 - Update interval
 
 Use **Reconfigure** to update the URL, credentials, account number, or meter number.
 
 ## Sensor Entities
 
-Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters use `sensor.sensus_analytics_electric_` and `sensor.sensus_analytics_gas_`. Monthly cost and daily fee need prices (water or electric); rainfall is water-only. Entries created before these sensors were renamed keep their `billing_usage` and `billing_cost` entity IDs.
+Water meters use the `sensor.sensus_analytics_` prefix; electric and gas meters use `sensor.sensus_analytics_electric_` and `sensor.sensus_analytics_gas_`. Monthly cost and daily fee need prices; rainfall is water-only. Entries created before these sensors were renamed keep their `billing_usage` and `billing_cost` entity IDs.
 
 - `sensor.sensus_analytics_daily_usage`
 - `sensor.sensus_analytics_native_usage_unit`
@@ -132,7 +137,7 @@ To use it (or to switch over after updating from an older version):
 1. Go to **Settings** -> **Dashboards** -> **Energy**.
 2. Add **Sensus Analytics water usage** under **Water consumption**, **Sensus Analytics electric usage** under **Electricity grid** consumption, and **Sensus Analytics gas usage** under **Gas consumption**.
 3. Don't add the **Daily Usage**, **Monthly Usage**, or **Last Hour Usage** sensors, and remove them if they are listed. They show the same usage in other ways, so it would be counted several times.
-4. For meters with prices, choose **Use an entity tracking the total costs** and select **Sensus Analytics water cost** or **Sensus Analytics electric cost**. Home Assistant's static price option doesn't apply to these statistics. See [Cost in the Energy dashboard](docs/user/CONFIGURATION.md#cost-in-the-energy-dashboard).
+4. For meters with prices, choose **Use an entity tracking the total costs** and select **Sensus Analytics water cost**, **Sensus Analytics electric cost**, or **Sensus Analytics gas cost**. Home Assistant's static price option doesn't apply to these statistics. See [Cost in the Energy dashboard](docs/user/CONFIGURATION.md#cost-in-the-energy-dashboard).
 
 Good to know:
 
@@ -163,7 +168,7 @@ Data from Sensus Analytics is not real time, so it is normal for the sensors to 
 - **The Energy dashboard shows usage up to the latest hour with usage.** The portal reports hours it has no reading for yet as 0, the same as hours without usage. The integration leaves those blank until a later hour has usage, which proves the zeros before it were real. A meter you don't use for days stays at its last use, then the gap is filled with zeros.
 - **Usage always lands on the hour it happened,** however late it is published, and corrections to yesterday or today replace the earlier numbers.
 - **Sensors record data when it arrives.** Home Assistant can't backdate sensor history, so use the Energy dashboard or a Statistics graph card with the [Sensus Analytics usage statistics](#energy-dashboard) to look at past hours.
-- **Daily Usage and Daily Fee describe the previous day; Monthly Usage covers the current calendar month so far.**
+- **Daily Usage and Daily Fee describe the previous day; Monthly Usage covers the current calendar month so far.** Monthly Cost runs through the last hour in the Energy dashboard; for water it starts on your Billing Day.
 - **The Last Hour sensors show the same clock hour from the previous day.**
 - **Reloading won't make data arrive sooner.** The `sensus_analytics.reload_data` action only fetches what Sensus Analytics has already published.
 

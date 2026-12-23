@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 from custom_components.sensus_analytics.const import (
     CONF_SERVICE_FEE,
@@ -16,6 +18,12 @@ from custom_components.sensus_analytics.const import (
     UNIT_GALLONS,
 )
 from custom_components.sensus_analytics.sensor.meter import ENTITY_DESCRIPTIONS
+from custom_components.sensus_analytics.utils.commodity import display_unit
+from custom_components.sensus_analytics.utils.pricing import typed_tariff
+from custom_components.sensus_analytics.utils.tariff import Tariff, TariffBook
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
 
 
 def _description(key: str):
@@ -25,9 +33,15 @@ def _description(key: str):
 
 def _coordinator(data: dict, config_data: dict, options: dict | None = None):
     """Return a minimal coordinator-like object for value function tests."""
+    entry = cast("ConfigEntry", SimpleNamespace(data=config_data, options=options or {}))
+    typed = typed_tariff(entry)
+    book = TariffBook(typed=Tariff.from_dict(typed, UTC, display_unit(entry)) if typed else None)
+    statistics = SimpleNamespace(cost=SimpleNamespace(tariffs=SimpleNamespace(book=book)))
     return SimpleNamespace(
         data=data,
-        config_entry=SimpleNamespace(data=config_data, options=options or {}),
+        config_entry=SimpleNamespace(
+            data=config_data, options=options or {}, runtime_data=SimpleNamespace(statistics=statistics)
+        ),
         hass=SimpleNamespace(config=SimpleNamespace(currency="USD", time_zone="America/Los_Angeles")),
     )
 
@@ -41,36 +55,6 @@ def test_daily_usage_converts_cubic_feet_to_gallons() -> None:
 
     assert _description("daily_usage").value_fn(coordinator) == 75
     assert _description("daily_usage").unit_fn(coordinator) == "gal"
-
-
-def test_monthly_cost_prices_gallons_when_displaying_gallons() -> None:
-    """Monthly cost prices usage in gallons when the display unit is gallons."""
-    coordinator = _coordinator(
-        {"billingUsage": 100, "usageUnit": "CF"},
-        {
-            CONF_UNIT_TYPE: UNIT_GALLONS,
-            CONF_TIER1_PRICE: 0.01,
-            CONF_SERVICE_FEE: 15.0,
-        },
-    )
-
-    # 100 CF displays as 748 gal
-    assert _description("billing_cost").value_fn(coordinator) == 22.48
-
-
-def test_monthly_cost_prices_ccf_when_displaying_ccf() -> None:
-    """Monthly cost prices usage in CCF when the display unit is CCF."""
-    coordinator = _coordinator(
-        {"billingUsage": 500, "usageUnit": "CF"},
-        {
-            CONF_UNIT_TYPE: UNIT_CCF,
-            CONF_TIER1_PRICE: 4.0,
-            CONF_SERVICE_FEE: 15.0,
-        },
-    )
-
-    # 500 CF displays as 5 CCF: 5 * 4.00 + 15.00
-    assert _description("billing_cost").value_fn(coordinator) == 35.0
 
 
 def test_daily_fee_applies_tiers_in_display_unit() -> None:
