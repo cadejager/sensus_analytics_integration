@@ -1,8 +1,8 @@
-"""Tests for water tiered pricing and electric time-of-day pricing."""
+"""Tests for the prices typed into the settings and the tariff made from them."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -12,10 +12,13 @@ from custom_components.sensus_analytics.const import (
     COMMODITY_ELECTRIC,
     COMMODITY_GAS,
     CONF_COMMODITY,
+    CONF_GAS_PRICE,
     CONF_SERVICE_FEE,
     CONF_TIER1_GALLONS,
     CONF_TIER1_PRICE,
+    CONF_TIER2_GALLONS,
     CONF_TIER2_PRICE,
+    CONF_TIER3_PRICE,
     CONF_TOD_HIGH_END,
     CONF_TOD_HIGH_PRICE,
     CONF_TOD_HIGH_START,
@@ -25,15 +28,13 @@ from custom_components.sensus_analytics.const import (
     CONF_TOD_MID_START,
     CONF_TOD_WEEKENDS_LOW,
 )
-from custom_components.sensus_analytics.utils.pricing import (
-    ElectricPricing,
-    WaterPricing,
-    hourly_costs,
-    in_hours,
-    pricing_for,
-    validate_tod_input,
-)
+from custom_components.sensus_analytics.utils.commodity import display_unit
+from custom_components.sensus_analytics.utils.pricing import in_hours, typed_tariff, validate_tod_input
+from custom_components.sensus_analytics.utils.tariff import Tariff, TariffBook, hourly_costs
 from homeassistant.helpers.selector import NumberSelector
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
 
 TZ = ZoneInfo("America/Denver")
 # 2026-12-14 is a Monday, 2026-12-19 a Saturday
@@ -46,11 +47,17 @@ def _entry(data: dict, options: dict | None = None) -> SimpleNamespace:
     return SimpleNamespace(data=data, options=options or {})
 
 
-def _electric(**settings: object) -> ElectricPricing:
-    """Return electric pricing for the given settings."""
-    pricing = ElectricPricing.from_entry(_entry({CONF_COMMODITY: COMMODITY_ELECTRIC, **settings}))
-    assert pricing is not None
-    return pricing
+def _tariff(data: dict, options: dict | None = None) -> Tariff:
+    """Return the tariff made from an entry's typed-in prices."""
+    entry = cast("ConfigEntry", _entry(data, options))
+    typed = typed_tariff(entry)
+    assert typed is not None
+    return Tariff.from_dict(typed, TZ, display_unit(entry))
+
+
+def _electric(**settings: object) -> Tariff:
+    """Return an electric tariff made from settings."""
+    return _tariff({CONF_COMMODITY: COMMODITY_ELECTRIC, **settings})
 
 
 @pytest.mark.parametrize(
@@ -77,11 +84,11 @@ def test_two_period_rate() -> None:
         **{CONF_TOD_LOW_PRICE: 0.11, CONF_TOD_HIGH_PRICE: 0.197, CONF_TOD_HIGH_START: "17", CONF_TOD_HIGH_END: "23"},
     )
 
-    assert pricing.price_at(MONDAY.replace(hour=16)) == 0.11
-    assert pricing.price_at(MONDAY.replace(hour=17)) == 0.197
-    assert pricing.price_at(MONDAY.replace(hour=22)) == 0.197
-    assert pricing.price_at(MONDAY.replace(hour=23)) == 0.11
-    assert pricing.price_at(SATURDAY.replace(hour=18)) == 0.197
+    assert pricing.usage_cost(MONDAY.replace(hour=16), 1.0) == 0.11
+    assert pricing.usage_cost(MONDAY.replace(hour=17), 1.0) == 0.197
+    assert pricing.usage_cost(MONDAY.replace(hour=22), 1.0) == 0.197
+    assert pricing.usage_cost(MONDAY.replace(hour=23), 1.0) == 0.11
+    assert pricing.usage_cost(SATURDAY.replace(hour=18), 1.0) == 0.197
 
 
 def test_three_periods_weekends_and_overlap() -> None:
@@ -99,27 +106,52 @@ def test_three_periods_weekends_and_overlap() -> None:
         },
     )
 
-    assert pricing.price_at(MONDAY.replace(hour=6)) == 0.08
-    assert pricing.price_at(MONDAY.replace(hour=7)) == 0.15
-    assert pricing.price_at(MONDAY.replace(hour=16)) == 0.30
-    assert pricing.price_at(MONDAY.replace(hour=20)) == 0.08
-    assert pricing.price_at(SATURDAY.replace(hour=17)) == 0.08
+    assert pricing.usage_cost(MONDAY.replace(hour=6), 1.0) == 0.08
+    assert pricing.usage_cost(MONDAY.replace(hour=7), 1.0) == 0.15
+    assert pricing.usage_cost(MONDAY.replace(hour=16), 1.0) == 0.30
+    assert pricing.usage_cost(MONDAY.replace(hour=20), 1.0) == 0.08
+    assert pricing.usage_cost(SATURDAY.replace(hour=17), 1.0) == 0.08
 
 
 def test_flat_rate_and_incomplete_period() -> None:
     """Only a low price is a flat rate; a period without both hours is ignored."""
     pricing = _electric(**{CONF_TOD_LOW_PRICE: 0.12, CONF_TOD_HIGH_PRICE: 0.3, CONF_TOD_HIGH_START: "17"})
 
-    assert pricing.high is None
-    assert pricing.price_at(MONDAY.replace(hour=18)) == 0.12
+    assert pricing.usage_cost(MONDAY.replace(hour=18), 1.0) == 0.12
 
 
 def test_options_override_entry_data() -> None:
     """Prices from the options win, and a cleared low price turns pricing off."""
     entry = _entry({CONF_COMMODITY: COMMODITY_ELECTRIC, CONF_TOD_LOW_PRICE: 0.1}, {CONF_TOD_LOW_PRICE: None})
 
-    assert pricing_for(entry) is None
-    assert pricing_for(_entry({CONF_COMMODITY: COMMODITY_GAS, CONF_TOD_LOW_PRICE: 0.1})) is None
+    assert typed_tariff(entry) is None
+    assert typed_tariff(_entry({CONF_COMMODITY: COMMODITY_GAS, CONF_TOD_LOW_PRICE: 0.1})) is None
+
+
+def test_gas_price_is_flat() -> None:
+    """Gas has one price per CCF and a monthly fee."""
+    tariff = _tariff({CONF_COMMODITY: COMMODITY_GAS, CONF_GAS_PRICE: 0.65, CONF_SERVICE_FEE: 15.5})
+
+    assert tariff.usage_cost(MONDAY, 2.0, period_usage=100.0) == pytest.approx(1.3)
+    assert tariff.period_charges(MONDAY, highest_hour=3.0) == 15.5
+
+
+@pytest.mark.parametrize(
+    ("prices", "usage", "cost"),
+    [
+        ({CONF_TIER2_PRICE: 6.0, CONF_TIER3_PRICE: 9.0}, 30, 120),
+        ({CONF_TIER1_GALLONS: 5, CONF_TIER2_PRICE: 6.0}, 30, 5 * 4 + 25 * 6),
+        # The tier 2 setting is the size of the tier, so tier 3 starts at 5 + 10
+        (
+            {CONF_TIER1_GALLONS: 5, CONF_TIER2_PRICE: 6.0, CONF_TIER2_GALLONS: 10, CONF_TIER3_PRICE: 9.0},
+            30,
+            5 * 4 + 10 * 6 + 15 * 9,
+        ),
+    ],
+)
+def test_water_tier_sizes(prices: dict, usage: float, cost: float) -> None:
+    """Tier sizes add up to the usage at which each price ends, and a missing size ends the tiers."""
+    assert _tariff({CONF_TIER1_PRICE: 4.0, **prices}).usage_cost(MONDAY, usage) == pytest.approx(cost)
 
 
 def test_electric_hourly_costs_use_local_hours() -> None:
@@ -129,26 +161,26 @@ def test_electric_hourly_costs_use_local_hours() -> None:
     )
     five_pm = MONDAY.replace(hour=17).astimezone(UTC)
 
-    costs = hourly_costs(pricing, {five_pm - timedelta(hours=1): 2.0, five_pm: 2.0}, TZ)
+    costs = hourly_costs(TariffBook(typed=pricing), {five_pm - timedelta(hours=1): 2.0, five_pm: 2.0}, TZ, 1)
 
     assert costs == {five_pm - timedelta(hours=1): pytest.approx(0.2), five_pm: pytest.approx(0.4)}
 
 
 def test_water_hourly_costs_count_tiers_per_month() -> None:
     """Water tiers count from the start of each local month, splitting an hour that crosses a tier."""
-    pricing = WaterPricing.from_entry(_entry({CONF_TIER1_PRICE: 4.0, CONF_TIER1_GALLONS: 5, CONF_TIER2_PRICE: 6.0}))
-    assert pricing is not None
+    pricing = _tariff({CONF_TIER1_PRICE: 4.0, CONF_TIER1_GALLONS: 5, CONF_TIER2_PRICE: 6.0})
     last_of_month = datetime(2026, 11, 30, 23, tzinfo=TZ).astimezone(UTC)
     first_of_month = datetime(2026, 12, 1, tzinfo=TZ).astimezone(UTC)
 
     costs = hourly_costs(
-        pricing,
+        TariffBook(typed=pricing),
         {
             last_of_month - timedelta(hours=1): 4.0,
             last_of_month: 2.0,
             first_of_month: 2.0,
         },
         TZ,
+        1,
     )
 
     assert costs[last_of_month - timedelta(hours=1)] == pytest.approx(16.0)

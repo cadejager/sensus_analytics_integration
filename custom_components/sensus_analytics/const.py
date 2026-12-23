@@ -22,6 +22,7 @@ CONF_TIER2_PRICE = "tier2_price"
 CONF_TIER3_PRICE = "tier3_price"
 CONF_SERVICE_FEE = "service_fee"
 CONF_BILLING_DAY = "billing_day"
+CONF_GAS_PRICE = "gas_price"
 CONF_TOD_HIGH_PRICE = "tod_high_price"
 CONF_TOD_HIGH_START = "tod_high_start"
 CONF_TOD_HIGH_END = "tod_high_end"
@@ -44,6 +45,10 @@ COMMODITY_WATER = "water"
 COMMODITY_ELECTRIC = "electric"
 COMMODITY_GAS = "gas"
 COMMODITIES = (COMMODITY_WATER, COMMODITY_ELECTRIC, COMMODITY_GAS)
+
+# The integration that publishes Los Alamos County tariffs, and its action
+RATES_DOMAIN = "losalamos_utility_rates"
+RATES_SERVICE_GET_TARIFFS = "get_tariffs"
 
 SERVICE_RELOAD_DATA = "reload_data"
 SERVICE_IMPORT_HISTORY = "import_history"

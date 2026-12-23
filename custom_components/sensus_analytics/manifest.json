@@ -1,6 +1,9 @@
 {
   "domain": "sensus_analytics",
   "name": "Sensus Analytics Integration",
+  "after_dependencies": [
+    "losalamos_utility_rates"
+  ],
   "codeowners": [
     "@zestysoft"
   ],

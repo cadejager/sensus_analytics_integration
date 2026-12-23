@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from custom_components.sensus_analytics.config_flow_handler.schemas import (
     get_electric_schema,
+    get_gas_schema,
     get_reauth_schema,
     get_reconfigure_schema,
     get_user_schema,
@@ -14,6 +15,7 @@ from custom_components.sensus_analytics.config_flow_handler.schemas import (
 from custom_components.sensus_analytics.config_flow_handler.validators import validate_credentials
 from custom_components.sensus_analytics.const import (
     COMMODITY_ELECTRIC,
+    COMMODITY_GAS,
     COMMODITY_WATER,
     CONF_ACCOUNT_NUMBER,
     CONF_COMMODITY,
@@ -59,9 +61,7 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
         config_entry: config_entries.ConfigEntry,
     ) -> SensusAnalyticsOptionsFlow:
         """Return the options flow."""
-        from custom_components.sensus_analytics.config_flow_handler.options_flow import (  # noqa: PLC0415
-            SensusAnalyticsOptionsFlow,
-        )
+        from custom_components.sensus_analytics.config_flow_handler.options_flow import SensusAnalyticsOptionsFlow  # noqa: PLC0415
 
         return SensusAnalyticsOptionsFlow()
 
@@ -82,16 +82,12 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
                 await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_configured()
 
+                self._connection = user_input
                 if user_input[CONF_COMMODITY] == COMMODITY_WATER:
-                    self._connection = user_input
                     return await self.async_step_water()
                 if user_input[CONF_COMMODITY] == COMMODITY_ELECTRIC:
-                    self._connection = user_input
                     return await self.async_step_electric()
-                return self.async_create_entry(
-                    title=entry_title(user_input[CONF_COMMODITY]),
-                    data=user_input,
-                )
+                return await self.async_step_gas()
 
         integration = async_get_loaded_integration(self.hass, DOMAIN)
         assert integration.documentation is not None, "Integration documentation URL is not set in manifest.json"
@@ -139,6 +135,22 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
             step_id="electric",
             data_schema=get_electric_schema(user_input),
             errors=errors,
+        )
+
+    async def async_step_gas(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """Handle the optional gas price."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=entry_title(COMMODITY_GAS),
+                data={**self._connection, **user_input},
+            )
+
+        return self.async_show_form(
+            step_id="gas",
+            data_schema=get_gas_schema(),
         )
 
     async def async_step_reconfigure(
