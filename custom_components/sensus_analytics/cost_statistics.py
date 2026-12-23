@@ -4,10 +4,12 @@ Home Assistant's own price options only work for usage that comes from an entity
 usage statistic is external, so the integration prices each hour itself and writes the result
 as ``sensus_analytics:<account>_<meter>_<commodity>_cost``, on the same hours as the usage.
 
-- The first time prices are set, every hour of usage already imported is priced.
+- Each hour is priced with the tariff that applied then (see utils/tariff.py), however late its usage arrives.
+- The first time there are prices, every hour of usage already imported is priced.
 - After that, only hours without a cost yet, and hours whose usage the regular import has just
   rewritten, are priced. Changing the prices or the billing day never rewrites hours that already have a cost.
-- The monthly fee is not part of the hourly cost; the Monthly Cost sensor adds it.
+- Hours whose tariff isn't known yet stay blank, and are priced once it is.
+- Monthly charges are not part of the hourly cost; the Monthly Cost sensor adds them.
 """
 
 from __future__ import annotations
@@ -25,7 +27,10 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import DOMAIN, LOGGER
-from .utils.pricing import billing_day, billing_period_start, hourly_costs, pricing_for
+from .tariffs import SensusAnalyticsTariffs
+from .utils.billing import billing_period_start
+from .utils.pricing import billing_day
+from .utils.tariff import TariffBook, hourly_costs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -85,13 +90,32 @@ class SensusAnalyticsCostStatistics:
         self.statistic_id = statistic_id
         self._usage_statistic_id = usage_statistic_id
         self._name_fn = name_fn
-        # Cost of this billing period's imported hours, without the monthly fee; None until first computed
+        self.tariffs = SensusAnalyticsTariffs(hass, entry)
+        # Cost of this billing period's imported hours, without monthly charges; None until first computed
         self.month_cost: float | None = None
+        # The most usage in one of those hours, which a demand charge is based on
+        self._month_highest_hour = 0.0
+        # The tariffs as of the last update
+        self._priced_with: TariffBook | None = None
 
     @property
     def enabled(self) -> bool:
         """Return whether the meter has prices to compute a cost from."""
-        return pricing_for(self._entry) is not None
+        return self.tariffs.book.enabled
+
+    @property
+    def outdated(self) -> bool:
+        """Return whether the tariffs have changed since the last update, so hours may be waiting for them."""
+        return self.tariffs.book != self._priced_with
+
+    @property
+    def month_total(self) -> float | None:
+        """Return this billing period's cost so far, with the monthly charges."""
+        now = dt_util.utcnow()
+        tariff = self.tariffs.book.latest(now)
+        if self.month_cost is None or tariff is None:
+            return None
+        return round(self.month_cost + tariff.period_charges(now, self._month_highest_hour), 2)
 
     async def async_update(self, written: HourlyValues, *, reprice_written: bool) -> None:
         """Price the hours the usage import just wrote, plus any hours still without a cost.
@@ -100,8 +124,8 @@ class SensusAnalyticsCostStatistics:
         corrected usage, and False for a history import, which must not reprice hours that
         were billed before.
         """
-        pricing = pricing_for(self._entry)
-        if pricing is None:
+        book = self.tariffs.book
+        if not book.enabled:
             return
         # Let the usage the import just queued land first, so the reads below see it
         await get_instance(self._hass).async_block_till_done()
@@ -120,19 +144,23 @@ class SensusAnalyticsCostStatistics:
 
         usage = await self._async_states(self._usage_statistic_id, period_start(from_hour, local_tz, start_day))
         usage.update(written)
+        self._priced_with = book
         if not usage:
             return
         if last_cost_start is None:
             from_hour = min(usage)
         existing = await self._async_states(self.statistic_id, min(from_hour, now_period))
 
-        priced = hourly_costs(pricing, usage, local_tz)
+        priced = hourly_costs(book, usage, local_tz, start_day)
         reprice = set(written) if reprice_written else set()
         costs: HourlyValues = {hour: cost for hour, cost in existing.items() if hour < from_hour}
         for hour in sorted(usage):
             if hour < from_hour:
                 continue
-            costs[hour] = priced[hour] if hour in reprice or hour not in existing else existing[hour]
+            if hour in priced and (hour in reprice or hour not in existing):
+                costs[hour] = priced[hour]
+            elif hour in existing:
+                costs[hour] = existing[hour]
 
         running_sum = await self._async_sum_before(from_hour, last_cost_start, last_cost_sum)
         statistics = self._statistics(((hour, costs[hour]) for hour in sorted(costs) if hour >= from_hour), running_sum)
@@ -146,6 +174,7 @@ class SensusAnalyticsCostStatistics:
                 statistics,
             )
         self.month_cost = round(sum(cost for hour, cost in costs.items() if hour >= now_period), 2)
+        self._month_highest_hour = max((value for hour, value in usage.items() if hour >= now_period), default=0.0)
 
     async def async_load_month_cost(self) -> None:
         """Read this billing period's cost from the statistic, for the sensor after a restart."""
@@ -155,6 +184,8 @@ class SensusAnalyticsCostStatistics:
         start = period_start(dt_util.utcnow(), local_tz, billing_day(self._entry))
         costs = await self._async_states(self.statistic_id, start)
         self.month_cost = round(sum(costs.values()), 2)
+        usage = await self._async_states(self._usage_statistic_id, start)
+        self._month_highest_hour = max(usage.values(), default=0.0)
 
     @staticmethod
     def _statistics(costs: Iterable[tuple[datetime, float]], running_sum: float) -> list[StatisticData]:

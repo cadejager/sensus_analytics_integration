@@ -10,7 +10,6 @@ from custom_components.sensus_analytics.api import (
     SensusAnalyticsApiClientError,
 )
 from custom_components.sensus_analytics.const import CONF_ACCOUNT_NUMBER, CONF_METER_NUMBER, DOMAIN, LOGGER
-from custom_components.sensus_analytics.utils.pricing import billing_day
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -37,7 +36,6 @@ class SensusAnalyticsDataUpdateCoordinator(DataUpdateCoordinator):
                 account_number=self.config_entry.data[CONF_ACCOUNT_NUMBER],
                 meter_number=self.config_entry.data[CONF_METER_NUMBER],
                 now=datetime.now(local_tz),
-                billing_day=billing_day(self.config_entry),
             )
         except SensusAnalyticsApiClientAuthenticationError as exception:
             LOGGER.warning("Authentication error - %s", exception)

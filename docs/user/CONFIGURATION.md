@@ -36,13 +36,31 @@ Electric meters then get an optional pricing step:
 | Weekends at the Low Price | No       | Bill every hour on Saturday and Sunday at the low price                                             |
 | Service Fee               | No       | Fixed monthly charge included in monthly cost                                                       |
 
-Electric meters always report kWh and gas meters CCF. Gas has no pricing options.
+Gas meters then get an optional pricing step:
+
+| Option      | Required | Description                                   |
+| ----------- | -------- | --------------------------------------------- |
+| Price       | No       | Price per CCF; leave empty to skip gas cost   |
+| Service Fee | No       | Fixed monthly charge included in monthly cost |
+
+Electric meters always report kWh and gas meters CCF.
 
 The base URL is normalized with a trailing slash. If no scheme is provided, `https://` is assumed.
 
 ## Pricing
 
-The monthly cost and daily fee sensors are estimates based on the prices you enter. They only exist for water meters with a Tier 1 Price and electric meters with a Low Price; clear it in the options to remove them.
+The monthly cost and daily fee sensors are estimates. They only exist for meters with prices.
+
+### Where prices come from
+
+- **The [Los Alamos Utility Rates](https://github.com/cadejager/ha-losalamos-utility-rates) integration**, if it is set up. It knows the county's electric, gas and water rates and when each took effect, so every hour is billed at the rate that applied then, however late the usage arrives. This includes tiers, time of use, the electric demand charge, the conversion of gas from CCF to therms, and taxes (unless you turned them off there).
+- **The prices you enter here**, otherwise. They have no dates: an hour gets the prices that are set when it is imported. Water needs at least a Tier 1 Price, electric a Low Price, and gas a Price; clear it in the options to remove the cost sensors.
+
+With both, the rates integration is used. Prices entered here then only cover hours from before its first known rate.
+
+Hours whose rate isn't known yet stay without a cost, and get it once the rate is published. This can happen around the 8th of the month, when the gas rate changes. The integration's diagnostics show which source is in use.
+
+The rest of this section is about entering prices here.
 
 ### Water tiered pricing
 
@@ -60,19 +78,23 @@ The monthly cost and daily fee sensors are estimates based on the prices you ent
 - **Extra per-kWh charges** (fuel, delivery, taxes per kWh) aren't separate fields: add them into each price.
 - **Holidays and seasons aren't supported.** Holidays are billed like any other day.
 
+### Gas pricing
+
+Enter one price per CCF. If your bill charges per therm, multiply that price by the therms per CCF on your bill.
+
 ### Cost in the Energy dashboard
 
-Meters with prices (water with a Tier 1 Price, electric with a Low Price) also get a cost statistic, **Sensus Analytics water cost** or **Sensus Analytics electric cost**, priced hour by hour on the same hours as the usage. Select it for the matching consumption in the Energy settings, under **Use an entity tracking the total costs**. Home Assistant's own static price and price entity options don't work with the Sensus usage statistic, because it isn't an entity.
+Meters with prices also get a cost statistic, **Sensus Analytics water cost**, **Sensus Analytics electric cost**, or **Sensus Analytics gas cost**, priced hour by hour on the same hours as the usage. Select it for the matching consumption in the Energy settings, under **Use an entity tracking the total costs**. Home Assistant's own static price and price entity options don't work with the Sensus usage statistic, because it isn't an entity.
 
-- **The first time you enter prices, the existing usage history is priced** with them, so cost history starts as far back as usage history.
+- **The first time there are prices, the existing usage history is priced** with them, so cost history starts as far back as usage history.
 - **Changing prices later only affects hours imported from then on.** Hours that already have a cost keep it. Yesterday and today are always re-imported, so they pick up new prices too.
-- **The monthly service fee isn't in the hourly cost**; it is only in the Monthly Cost sensor.
+- **Monthly charges (the service fee and any demand charge) aren't in the hourly cost**; they are only in the Monthly Cost sensor.
 - **Water tiers count from your Billing Day.** Like a price change, changing it doesn't rewrite hours that already have a cost.
-- **Electric Monthly Cost runs through the last imported hour**, because each hour is priced once its usage arrives.
+- **Monthly Cost runs through the last imported hour**, because each hour is priced once its usage arrives.
 
 ## Options Flow
 
-Use **Settings** -> **Devices & Services** -> **Sensus Analytics** -> **Configure** to change display and calculation settings. Water meters can change their display unit, billing day, and tiered prices, electric meters their time-of-day prices; gas meters only have the update interval.
+Use **Settings** -> **Devices & Services** -> **Sensus Analytics** -> **Configure** to change display and calculation settings. Water meters can change their display unit, billing day, and tiered prices, electric meters their time-of-day prices, and gas meters their price.
 
 | Option          | Default     | Description                                                                             |
 | --------------- | ----------- | --------------------------------------------------------------------------------------- |
@@ -130,7 +152,7 @@ data:
 
 ## Diagnostics
 
-Diagnostics include config entry metadata, latest coordinator data, and the unit and last imported hour of the water usage statistic. Sensitive values are redacted:
+Diagnostics include config entry metadata, latest coordinator data, the unit and last imported hour of the usage statistic, and where prices come from. Sensitive values are redacted:
 
 - Base URL
 - Username

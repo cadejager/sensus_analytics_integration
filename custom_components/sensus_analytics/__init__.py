@@ -80,6 +80,8 @@ async def async_setup_entry(
     )
 
     await coordinator.async_config_entry_first_refresh()
+    # The sensor platform only creates cost sensors for meters with prices
+    await entry.runtime_data.statistics.cost.tariffs.async_refresh()
 
     # No update listener: the options flow and the reauth/reconfigure flows each schedule a single reload
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

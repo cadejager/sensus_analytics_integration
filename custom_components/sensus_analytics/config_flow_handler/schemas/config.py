@@ -14,6 +14,7 @@ from custom_components.sensus_analytics.const import (
     CONF_BASE_URL,
     CONF_BILLING_DAY,
     CONF_COMMODITY,
+    CONF_GAS_PRICE,
     CONF_METER_NUMBER,
     CONF_SERVICE_FEE,
     CONF_TIER1_GALLONS,
@@ -181,6 +182,19 @@ def electric_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
     }
 
 
+def gas_fields(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
+    """Return the optional gas pricing fields; leaving the price empty turns gas cost off."""
+    return {
+        _number_key(CONF_GAS_PRICE, defaults, required=False): _PRICING_NUMBER,
+        _number_key(CONF_SERVICE_FEE, defaults, required=False): _PRICING_NUMBER,
+    }
+
+
+def get_gas_schema(defaults: Mapping[str, Any] | None = None) -> probatio.Schema:
+    """Get schema for the gas pricing setup step."""
+    return probatio.Schema(gas_fields(defaults or {}))
+
+
 def get_electric_schema(defaults: Mapping[str, Any] | None = None) -> probatio.Schema:
     """Get schema for the electric pricing setup step."""
     return probatio.Schema(electric_fields(defaults or {}))
@@ -215,7 +229,9 @@ def get_reauth_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
 
 __all__ = [
     "electric_fields",
+    "gas_fields",
     "get_electric_schema",
+    "get_gas_schema",
     "get_reauth_schema",
     "get_reconfigure_schema",
     "get_user_schema",

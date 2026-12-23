@@ -34,6 +34,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
     statistics = entry.runtime_data.statistics
+    book = statistics.cost.tariffs.book
     last_imported_hour = await statistics.async_get_last_imported_hour()
     return {
         "entry": async_redact_data(
@@ -50,5 +51,11 @@ async def async_get_config_entry_diagnostics(
         "statistics": {
             "unit": statistics.unit,
             "last_imported_hour": last_imported_hour.isoformat() if last_imported_hour else None,
+        },
+        "prices": {
+            "rates_integration": book.has_rates,
+            "dated_tariffs": len(book.dated),
+            "last_known_until": book.dated[-1].ends_at.isoformat() if book.dated and book.dated[-1].ends_at else None,
+            "typed_in": book.typed is not None,
         },
     }

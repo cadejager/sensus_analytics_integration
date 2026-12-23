@@ -233,7 +233,12 @@ class SensusAnalyticsStatisticsImporter:
     async def async_import(self) -> None:
         """Import any new or corrected hourly usage; runs never overlap."""
         async with self._lock:
+            had_cost = self.cost.enabled
+            await self.cost.tariffs.async_refresh()
             await self._async_import()
+        if self.cost.enabled != had_cost:
+            # The cost sensors are created at setup, so set up again now that there are prices, or none
+            self._hass.config_entries.async_schedule_reload(self._entry.entry_id)
 
     @callback
     def async_start_history_import(self, target: Coroutine[Any, Any, None]) -> None:
@@ -297,6 +302,8 @@ class SensusAnalyticsStatisticsImporter:
         fingerprint = (self.statistic_id, tuple(sorted(confirmed.items())))
         if fingerprint == self._fingerprint:
             LOGGER.debug("Hourly usage for %s is unchanged, skipping import", self.statistic_id)
+            if self.cost.outdated:
+                await self._async_update_cost({}, reprice_written=False)
             return
 
         local_tz = self._local_tz
