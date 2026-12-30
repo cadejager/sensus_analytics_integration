@@ -61,7 +61,9 @@ class SensusAnalyticsConfigFlowHandler(config_entries.ConfigFlow, domain=DOMAIN)
         config_entry: config_entries.ConfigEntry,
     ) -> SensusAnalyticsOptionsFlow:
         """Return the options flow."""
-        from custom_components.sensus_analytics.config_flow_handler.options_flow import SensusAnalyticsOptionsFlow  # noqa: PLC0415
+        from custom_components.sensus_analytics.config_flow_handler.options_flow import (  # noqa: PLC0415
+            SensusAnalyticsOptionsFlow,
+        )
 
         return SensusAnalyticsOptionsFlow()
 

@@ -26,12 +26,15 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Security updates are grouped as "security-updates" in dependabot.yml and always
-      # left for manual review
-      - name: Enable auto-merge for patch and minor updates
+      # left for manual review.
+      # hassfest is pinned to a commit on master, so it has no version to compare and
+      # Dependabot reports every bump as a major update; let it through by name
+      - name: Enable auto-merge for patch, minor and hassfest updates
         if: |
           steps.metadata.outputs.dependency-group != 'security-updates' &&
           (steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-           steps.metadata.outputs.update-type == 'version-update:semver-minor')
+           steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+           steps.metadata.outputs.dependency-names == 'home-assistant/actions/hassfest')
         run: gh pr merge --auto --squash --delete-branch "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
